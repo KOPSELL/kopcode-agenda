@@ -439,9 +439,17 @@ function App() {
 
   const uploadImage = async (file: File, category: string) => {
     if (!shop) throw new Error('Crie sua barbearia antes de enviar imagens.')
-    if (!file.type.startsWith('image/')) throw new Error('Escolha um arquivo de imagem.')
+    if (!['image/jpeg','image/png','image/webp','image/gif','image/avif'].includes(file.type)) throw new Error('Escolha um arquivo de imagem.')
     if (file.size > 8 * 1024 * 1024) throw new Error('A imagem deve ter no máximo 8 MB.')
-    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
+    const bytes = new Uint8Array(await file.slice(0, 32).arrayBuffer())
+    const ascii = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end))
+    const validSignature = file.type === 'image/jpeg' ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+      : file.type === 'image/png' ? [137,80,78,71,13,10,26,10].every((v,i) => bytes[i] === v)
+      : file.type === 'image/webp' ? ascii(0,4) === 'RIFF' && ascii(8,12) === 'WEBP'
+      : file.type === 'image/gif' ? ['GIF87a','GIF89a'].includes(ascii(0,6))
+      : ascii(4,8) === 'ftyp' && ['avif','avis'].includes(ascii(8,12))
+    if (!validSignature) throw new Error('O conteúdo do arquivo não corresponde ao formato de imagem.')
+    const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif' } as Record<string,string>)[file.type]
     const path = shop.id + '/' + category + '-' + Date.now() + '-' + Math.random().toString(36).slice(2) + '.' + ext
     const { error: uploadError } = await supabase.storage.from('agenda-photos').upload(path, file, { upsert: false, contentType: file.type })
     if (uploadError) throw uploadError

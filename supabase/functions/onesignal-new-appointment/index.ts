@@ -102,19 +102,18 @@ Deno.serve(async (req) => {
       }),
     });
 
-    const result = await response.json().catch(() => ({}));
     if (!response.ok) {
-      console.error("OneSignal API error", response.status, result);
-      return new Response(JSON.stringify({ error: "OneSignal rejected notification", details: result }), {
+      console.error("OneSignal API error", response.status);
+      return new Response(JSON.stringify({ error: "OneSignal rejected notification" }), {
         status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    return new Response(JSON.stringify({ success: true, onesignal: result }), {
+    return new Response(JSON.stringify({ success: true }), {
       status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (error) {
-    console.error("Notification function failed", error);
+    console.error("Notification function failed");
     return new Response("Internal server error", { status: 500, headers: corsHeaders });
   }
 });

@@ -4,6 +4,7 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "https://agenda.kopcode.com.br",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Cache-Control": "no-store",
 };
 
 const json = (body: unknown, status = 200) =>
@@ -139,11 +140,10 @@ Deno.serve(async (req) => {
       success: true,
       instance_name: instanceName,
       qrcode: qr,
-      pairing_code: createPayload?.qrcode?.pairingCode || null,
       message: "Nova sessão criada. Leia o QR Code com o WhatsApp da barbearia.",
     });
   } catch (error) {
-    console.error("whatsapp-connect:", error);
+    console.error("whatsapp-connect: request failed");
     return json({ error: "Não foi possível iniciar a conexão do WhatsApp. Tente novamente." }, 500);
   }
 });
