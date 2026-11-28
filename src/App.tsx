@@ -122,11 +122,12 @@ function App() {
   const [welcomeConsent, setWelcomeConsent] = useState(false)
   const saveCustomer = (event: FormEvent) => {
     event.preventDefault()
-    if (publicName.trim().length < 2 || !validCustomerPhone(publicPhone)) { setProfileError('Informe seu nome e um celular válido com DDD.'); return }
+    if (publicName.trim().length < 2 || !validCustomerPhone(publicPhone)) { setProfileError('Informe seu nome e um celular válido com DDD.'); return null }
     const p = { name: publicName.trim(), phone: publicPhone.replace(/\D/g,''), token: customerToken() }
-    try { localStorage.setItem('agenda-customer-v1:' + publicSlug, JSON.stringify(p)) } catch { setProfileError('Não foi possível salvar neste aparelho. Permita o armazenamento do navegador.'); return }
+    try { localStorage.setItem('agenda-customer-v1:' + publicSlug, JSON.stringify(p)) } catch { setProfileError('Não foi possível salvar neste aparelho. Permita o armazenamento do navegador.'); return null }
     setCustomer(p); setPublicName(p.name); setPublicPhone(p.phone); setProfileError('')
     if (welcomeConsent && publicSlug) void supabase.functions.invoke('customer-whatsapp-welcome', { body: { slug: publicSlug, phone: p.phone, consent: true } }).catch(() => undefined)
+    return p
   }
   const forgetCustomer = () => {
     if (!window.confirm('Remover os dados deste aparelho? O histórico vinculado a ele não poderá ser recuperado sem verificação adicional.')) return
@@ -848,6 +849,7 @@ function App() {
   }, [publicShop, publicDate, selectedPublicService, publicBarber])
 
   const [busySlots, setBusySlots] = useState<{ starts_at: string; ends_at: string }[]>([])
+  const [busySlotsKey, setBusySlotsKey] = useState('')
   const fetchBusySlots = useCallback(async () => {
     if (!publicShop || !publicDate || !publicBarber) {
       setBusySlots([])
@@ -859,6 +861,7 @@ function App() {
     if (queryError) throw queryError
     const latest = (data || []) as { starts_at: string; ends_at: string }[]
     setBusySlots(latest)
+    setBusySlotsKey(`${publicShop.slug}:${publicDate}:${publicBarber}`)
     return latest
   }, [publicShop?.slug, publicDate, publicBarber])
 
@@ -885,7 +888,9 @@ function App() {
     }
   }, [publicShop?.slug, publicDate, publicBarber, fetchBusySlots])
 
-  const availableSlots = publicSlots.filter(slot => {
+  const selectedSlotKey = publicShop && publicBarber ? `${publicShop.slug}:${publicDate}:${publicBarber}` : ''
+  const slotsReady = Boolean(selectedSlotKey && busySlotsKey === selectedSlotKey)
+  const availableSlots = (slotsReady ? publicSlots : []).filter(slot => {
     if (!selectedPublicService) return false
     const start = new Date(publicDate + 'T' + slot + ':00-03:00').getTime()
     const end = start + selectedPublicService.duration_minutes * 60000
@@ -894,8 +899,10 @@ function App() {
 
   const bookPublic = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!publicShop || !selectedPublicService || !publicBarber || !publicTime || !customer) return
-    if (!validCustomerPhone(customer.phone)) { setError('Informe um celular válido com DDD.'); return }
+    if (!publicShop || !selectedPublicService || !publicBarber || !publicTime || !slotsReady || !availableSlots.includes(publicTime)) return
+    const bookingCustomer = customer ?? saveCustomer(event)
+    if (!bookingCustomer) return
+    if (!validCustomerPhone(bookingCustomer.phone)) { setError('Informe um celular válido com DDD.'); return }
     setBusy(true); setError('')
     try {
       // Revalida no servidor imediatamente antes da tentativa de reserva.
@@ -913,7 +920,7 @@ function App() {
       const startAt = new Date(startMs).toISOString()
       const { data, error: bookingError } = await supabase.rpc('customer_book', {
         p_slug: publicShop.slug, p_barber_id: publicBarber, p_service_id: selectedPublicService.id,
-        p_starts_at: startAt, p_client_name: customer.name, p_client_phone: customer.phone, p_notes: publicNotes.trim() || null, p_token: customer.token,
+        p_starts_at: startAt, p_client_name: bookingCustomer.name, p_client_phone: bookingCustomer.phone, p_notes: publicNotes.trim() || null, p_token: bookingCustomer.token,
       })
       if (bookingError) {
         await fetchBusySlots().catch(() => undefined)
@@ -933,10 +940,133 @@ function App() {
     }
   }
 
+
+  const bookingQuickDates = Array.from({ length: 7 }, (_, offset) => {
+    const date = new Date(new Date(today() + 'T12:00:00-03:00').getTime() + offset * 86400000)
+    return {
+      value: localDate(date),
+      day: new Intl.DateTimeFormat('pt-BR', { day: '2-digit', timeZone: 'America/Sao_Paulo' }).format(date),
+      weekday: offset === 0 ? 'Hoje' : new Intl.DateTimeFormat('pt-BR', { weekday: 'short', timeZone: 'America/Sao_Paulo' }).format(date).replace('.', ''),
+    }
+  })
+  const timeGroups = [
+    { label: 'Manhã', options: availableSlots.filter(slot => Number(slot.slice(0, 2)) < 12) },
+    { label: 'Tarde', options: availableSlots.filter(slot => Number(slot.slice(0, 2)) >= 12 && Number(slot.slice(0, 2)) < 18) },
+    { label: 'Noite', options: availableSlots.filter(slot => Number(slot.slice(0, 2)) >= 18) },
+  ]
+  const renderPublicBookingForm = () => {
+    if (!publicShop) return null
+    if (publicShop.services.length === 0 || publicShop.barbers.length === 0) {
+      return <div className="empty-state"><Scissors size={28}/><h3>Agenda sendo preparada</h3><p>Esta barbearia ainda não cadastrou profissionais e serviços disponíveis.</p></div>
+    }
+    const activeStep = !publicService ? 1 : !publicBarber ? 2 : !publicTime ? 3 : 4
+    return (
+      <form id="booking-flow" className="booking-card booking-flow" onSubmit={bookPublic}>
+        <div className="booking-flow-intro">
+          <span className="eyebrow">AGENDAMENTO SIMPLES E RÁPIDO</span>
+          <h2>Reserve seu horário</h2>
+          <p>Escolha o serviço e veja os horários disponíveis. Seus dados ficam para o final.</p>
+        </div>
+        <div className="booking-progress" aria-label={'Etapa ' + activeStep + ' de 4'}>
+          {['Serviço', 'Profissional', 'Horário', 'Confirmar'].map((name, index) => (
+            <span key={name} className={activeStep === index + 1 ? 'active' : activeStep > index + 1 ? 'complete' : ''}>
+              <b>{activeStep > index + 1 ? <CheckCircle2 size={14}/> : index + 1}</b><small>{name}</small>
+            </span>
+          ))}
+        </div>
+        <section className="booking-step">
+          <div className="booking-step-heading"><span>1</span><div><h3>Qual serviço você deseja?</h3><p>Toque em uma opção para continuar.</p></div></div>
+          <div className="booking-service-grid" role="group" aria-label="Escolha o serviço">
+            {publicShop.services.map(service => (
+              <button type="button" key={service.id} aria-pressed={publicService === service.id}
+                className={'booking-service-option' + (publicService === service.id ? ' selected' : '')}
+                onClick={() => { setPublicService(service.id); setPublicTime(''); setError('') }}>
+                {service.photo_url ? <img src={service.photo_url} alt="" loading="lazy"/> : <span className="booking-service-placeholder"><Scissors size={22}/></span>}
+                <span className="booking-option-info"><strong>{service.name}</strong>{service.description && <small>{service.description}</small>}<em><Clock3 size={13}/> {service.duration_minutes} min</em></span>
+                <span className="booking-option-price">{money(service.price)}</span>
+                {publicService === service.id && <CheckCircle2 className="booking-option-check" size={18}/>}
+              </button>
+            ))}
+          </div>
+        </section>
+        {publicService && <section className="booking-step">
+          <div className="booking-step-heading"><span>2</span><div><h3>Com quem você quer agendar?</h3><p>Escolha o profissional.</p></div></div>
+          <div className="booking-barber-grid" role="group" aria-label="Escolha o profissional">
+            {publicShop.barbers.map(barber => (
+              <button key={barber.id} type="button" aria-pressed={publicBarber === barber.id}
+                className={'booking-barber-option' + (publicBarber === barber.id ? ' selected' : '')}
+                onClick={() => { setPublicBarber(barber.id); setPublicTime(''); setError('') }}>
+                {barber.photo_url ? <img src={barber.photo_url} alt="" loading="lazy"/> : <span className="booking-barber-placeholder"><Users size={21}/></span>}
+                <strong>{barber.name}</strong>
+                {publicBarber === barber.id && <CheckCircle2 size={18} className="booking-option-check"/>}
+              </button>
+            ))}
+          </div>
+        </section>}
+        {publicService && publicBarber && <section className="booking-step">
+          <div className="booking-step-heading"><span>3</span><div><h3>Escolha o dia e o horário</h3><p>Mostramos apenas horários que ainda estão livres.</p></div></div>
+          <div className="booking-dates" role="group" aria-label="Próximos sete dias">
+            {bookingQuickDates.map(date => (
+              <button type="button" key={date.value} aria-pressed={publicDate === date.value}
+                className={'booking-date-option' + (publicDate === date.value ? ' selected' : '')}
+                onClick={() => { setPublicDate(date.value); setPublicTime(''); setError('') }}>
+                <small>{date.weekday}</small><strong>{date.day}</strong>
+              </button>
+            ))}
+          </div>
+          <label className="booking-other-date">Ou escolha outra data
+            <input aria-label="Outra data para agendamento" type="date" min={today()} value={publicDate}
+              onChange={event => { setPublicDate(event.target.value); setPublicTime(''); setError('') }}/>
+          </label>
+          {!slotsReady ? <p className="booking-slots-feedback"><LoaderCircle size={16} className="spin"/> Buscando horários disponíveis...</p> :
+            availableSlots.length ? <div className="booking-time-groups">
+              {timeGroups.filter(group => group.options.length > 0).map(group => (
+                <div key={group.label} className="booking-time-group">
+                  <h4>{group.label}</h4>
+                  <div className="slots-grid">{group.options.map(slot =>
+                    <button type="button" key={slot} aria-pressed={publicTime === slot}
+                      className={publicTime === slot ? 'slot selected' : 'slot'}
+                      onClick={() => { setPublicTime(slot); setError('') }}>{slot}</button>
+                  )}</div>
+                </div>
+              ))}
+            </div> : <div className="booking-slots-feedback"><CalendarDays size={18}/> Nenhum horário livre nesse dia. Experimente outra data ou profissional.</div>}
+        </section>}
+        {publicService && publicBarber && publicTime && slotsReady && <section className="booking-step booking-checkout">
+          <div className="booking-step-heading"><span>4</span><div><h3>Quase pronto!</h3><p>Confira os detalhes e confirme sua reserva.</p></div></div>
+          <div className="booking-review">
+            <div><span>Serviço</span><strong>{selectedPublicService?.name}</strong></div>
+            <div><span>Profissional</span><strong>{selectedPublicBarber?.name}</strong></div>
+            <div><span>Quando</span><strong>{formatDate(publicDate + 'T' + publicTime + ':00-03:00')} às {publicTime}</strong></div>
+            <div><span>Valor</span><strong>{money(Number(selectedPublicService?.price || 0))}</strong></div>
+          </div>
+          {customer ? <div className="booking-customer-known"><div><small>Agendando para</small><strong>{customer.name}</strong><span>{customer.phone}</span></div><button className="booking-inline-action" type="button" onClick={forgetCustomer}>Trocar</button></div> :
+            <div className="booking-customer-fields">
+              <h4>Seus dados</h4>
+              <label>Nome completo<input required minLength={2} maxLength={100} autoComplete="name"
+                value={publicName} onChange={e => setPublicName(e.target.value)} placeholder="Como podemos te chamar?"/></label>
+              <label>WhatsApp com DDD<input required type="tel" inputMode="numeric" autoComplete="tel-national"
+                value={publicPhone} onChange={e => setPublicPhone(e.target.value)} placeholder="(00) 90000-0000" maxLength={15}/></label>
+              <label className="booking-optin"><input type="checkbox" checked={welcomeConsent}
+                onChange={e => setWelcomeConsent(e.target.checked)}/> Quero receber uma mensagem de boas-vindas no WhatsApp.</label>
+              <p className="muted">Seus dados e o histórico deste aparelho serão salvos neste navegador. Use um dispositivo pessoal.</p>
+              {profileError && <div className="alert alert-error" role="alert">{profileError}</div>}
+            </div>}
+          <label>Observação (opcional)<textarea rows={2} value={publicNotes} onChange={e => setPublicNotes(e.target.value)} placeholder="Algo que o profissional precisa saber?"/></label>
+          <button className="btn btn-primary btn-full booking-submit" disabled={busy} type="submit">
+            {busy ? <LoaderCircle size={18} className="spin"/> : <CalendarCheck size={18}/>}
+            {busy ? 'Confirmando...' : 'Confirmar meu agendamento'}
+          </button>
+          <p className="form-footnote"><ShieldCheck size={14}/> Seus dados são enviados apenas para esta barbearia.</p>
+        </section>}
+      </form>
+    )
+  }
+
   if (publicSlug) {
     if (busy && !publicShop && !error) return <LoadingScreen />
     if (publicSuccess) return <main className="booking-page"><section className="booking-card booking-success"><div className="success-icon"><CheckCircle2 size={36} /></div><span className="eyebrow">HORÁRIO RESERVADO</span><h1>Agendamento confirmado!</h1><p>Seu horário na <strong>{publicSuccess.shop_name}</strong> foi registrado.</p><div className="booking-summary"><span><CalendarDays size={17} /> {formatDate(publicSuccess.starts_at)}</span><span><Clock3 size={17} /> {formatTime(publicSuccess.starts_at)}</span></div><p className="muted">Guarde as informações do seu horário. Em caso de necessidade, entre em contato diretamente com a barbearia.</p><p><strong>Obrigado por escolher nossa barbearia!</strong></p><p className="muted">Esperamos você no horário agendado.</p><button className="btn btn-primary btn-full" type="button" onClick={() => {setPublicSuccess(null); setPublicNotes(''); void openCustomerHistory()}}>Ver meus agendamentos</button><button className="btn btn-outline btn-full" type="button" onClick={() => {setPublicSuccess(null); setPublicNotes('')}}>Voltar à barbearia</button></section></main>
-    return <main className="booking-page"><div className="booking-shell"><div className="booking-brand"><Brand /><span>AGENDAMENTO ONLINE</span></div>{publicShop ? <><header className="booking-heading" style={{ '--shop-accent': publicShop.theme_color || '#d9b77b' } as React.CSSProperties}><div className="booking-hero" style={publicShop.cover_url ? { backgroundImage: `linear-gradient(180deg, rgba(12,12,11,.36), rgba(12,12,11,.94)), url("${publicShop.cover_url}")` } : undefined}><div className="booking-hero-content">{publicShop.logo_url ? <img className="public-logo" src={publicShop.logo_url} alt={'Logo de ' + publicShop.name} /> : <div className="public-logo public-logo-fallback">{publicShop.name.slice(0, 1).toUpperCase()}</div>}<span className="eyebrow">AGENDA ONLINE</span><h1>{publicShop.name}</h1><p>{publicShop.description || 'Escolha o serviço, o profissional e o melhor horário para você.'}</p>{publicShop.address && <p className="public-address">{publicShop.address}</p>}</div></div></header>{!customer ? <form className="booking-card" onSubmit={saveCustomer}><h2>Seja bem-vindo!</h2><p>Informe seus dados uma vez para agilizar seus próximos agendamentos.</p>{profileError && <div className="alert alert-error">{profileError}</div>}<label>Seu nome<input required minLength={2} maxLength={100} autoComplete="name" value={publicName} onChange={e=>setPublicName(e.target.value)} placeholder="Nome completo"/></label><label>Celular com DDD<input required type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={15} value={publicPhone} onChange={e=>setPublicPhone(e.target.value)} placeholder="(00) 90000-0000"/></label><p className="muted">Seus dados e o acesso aos agendamentos feitos neste aparelho serão salvos neste navegador. Use somente em aparelho pessoal.</p><label style={{display:'flex',alignItems:'center',gap:10}}><input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={welcomeConsent} onChange={e=>setWelcomeConsent(e.target.checked)}/> Quero receber uma mensagem de boas-vindas da barbearia no meu WhatsApp.</label><button className="btn btn-primary btn-full" type="submit">Continuar</button></form> : <section className="booking-card"><h2>Bom ter você aqui, {customer.name.split(' ')[0]}!</h2><p className="muted">{customer.phone}</p><button type="button" className="btn btn-outline btn-full" onClick={()=>historyOpen?setHistoryOpen(false):void openCustomerHistory()}>{historyOpen?'Fechar histórico':'Meus agendamentos'}</button><button type="button" className="btn btn-outline btn-full" onClick={forgetCustomer}>Trocar cliente / sair</button>{historyOpen && <div><h3>Meu histórico</h3><p className="muted">Agendamentos feitos neste aparelho. O número de telefone não dá acesso ao histórico de outros aparelhos.</p>{historyError ? <><p role="alert">{historyError}</p><button type="button" className="btn btn-outline" onClick={()=>void openCustomerHistory()}>Tentar novamente</button></> : !customerHistory ? <p>Carregando...</p> : <><p><strong>{customerHistory.completed ?? 0}</strong> atendimentos concluídos · <strong>{customerHistory.total ?? 0}</strong> agendamentos</p>{Array.isArray(customerHistory.appointments) && customerHistory.appointments.map((a:any)=><div className="booking-summary" key={a.id}><span>{formatDate(a.starts_at)} às {formatTime(a.starts_at)}</span><span>{a.service || 'Serviço'} · {a.barber || 'Profissional'}</span><span>{{pending:'Pendente',confirmed:'Confirmado',completed:'Concluído',cancelled:'Cancelado',no_show:'Não compareceu'}[a.status as Appointment['status']] || a.status}</span></div>)}</>}</div>}</section>}{galleryImages.length > 0 && <section className="photo-gallery" aria-label="Fotos da barbearia"><div className="gallery-heading"><span className="eyebrow">UM POUCO DO NOSSO TRABALHO</span><span className="gallery-counter">{galleryIndex + 1} / {galleryImages.length}</span></div><div className="gallery-stage"><img key={galleryImages[galleryIndex]?.url} src={galleryImages[galleryIndex]?.url} alt={galleryImages[galleryIndex]?.title || 'Foto da barbearia'} /><div className="gallery-shade" /><div className="gallery-caption"><span>{galleryImages[galleryIndex]?.type}</span><strong>{galleryImages[galleryIndex]?.title}</strong></div>{galleryImages.length > 1 && <><button className="gallery-arrow gallery-prev" type="button" aria-label="Foto anterior" onClick={() => setGalleryIndex(index => (index - 1 + galleryImages.length) % galleryImages.length)}><ChevronLeft size={20} /></button><button className="gallery-arrow gallery-next" type="button" aria-label="Próxima foto" onClick={() => setGalleryIndex(index => (index + 1) % galleryImages.length)}><ChevronRight size={20} /></button></>}</div>{galleryImages.length > 1 && <div className="gallery-dots">{galleryImages.map((image, index) => <button key={image.url} type="button" aria-label={'Ver foto ' + (index + 1)} className={index === galleryIndex ? 'gallery-dot active' : 'gallery-dot'} onClick={() => setGalleryIndex(index)} />)}</div>}</section>}{error && <div className="alert alert-error">{error}</div>}{publicProducts.length > 0 && <section className="public-products"><div className="panel-title"><div><span className="eyebrow">PRODUTOS DISPONÍVEIS</span><h3>Produtos da barbearia</h3><p>Confira os produtos disponíveis para compra no estabelecimento.</p></div><Package /></div><div className="public-product-grid">{publicProducts.map(product => <article className="public-product-card" key={product.id}>{product.photo_url ? <img src={product.photo_url} alt={product.name} /> : <div className="public-product-placeholder"><Package size={26} /></div>}<div><small>{product.category || 'Produto'}</small><strong>{product.name}</strong>{product.description && <p>{product.description}</p>}<b>{money(product.price)}</b></div></article>)}</div></section>}{!customer ? null : publicShop.services.length === 0 || publicShop.barbers.length === 0 ? <div className="empty-state"><Scissors size={28} /><h3>Agenda sendo preparada</h3><p>Esta barbearia ainda não cadastrou profissionais e serviços disponíveis.</p></div> : <form className="booking-card" onSubmit={bookPublic}><label>1. Escolha o serviço<select required value={publicService} onChange={e => { setPublicService(e.target.value); setPublicTime('') }}><option value="">Selecione</option>{publicShop.services.map(s => <option key={s.id} value={s.id}>{s.name} · {money(s.price)} · {s.duration_minutes} min</option>)}</select>{selectedPublicService?.photo_url && <img className="public-option-photo" src={selectedPublicService.photo_url} alt={selectedPublicService.name} />}</label><label>2. Escolha o profissional<select required value={publicBarber} onChange={e => { setPublicBarber(e.target.value); setPublicTime('') }}><option value="">Selecione</option>{publicShop.barbers.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>{selectedPublicBarber?.photo_url && <img className="public-option-photo barber-option-photo" src={selectedPublicBarber.photo_url} alt={selectedPublicBarber.name} />}</label><label>3. Escolha o dia<input required type="date" min={today()} value={publicDate} onChange={e => { setPublicDate(e.target.value); setPublicTime('') }} /></label><div className="slot-section"><div className="label-row"><span>4. Horários disponíveis</span><small>{availableSlots.length} opções</small></div>{availableSlots.length ? <div className="slots-grid">{availableSlots.map(slot => <button type="button" key={slot} className={publicTime === slot ? 'slot selected' : 'slot'} onClick={() => setPublicTime(slot)}>{slot}</button>)}</div> : <p className="muted slot-empty">Nenhum horário disponível para esta seleção. Tente outro dia ou profissional.</p>}</div><div className="form-divider" /><label>Seu nome<input readOnly value={customer.name} /></label><label>WhatsApp<input readOnly value={customer.phone} /></label><label>Observação (opcional)<textarea value={publicNotes} onChange={e => setPublicNotes(e.target.value)} placeholder="Algum detalhe para o profissional?" rows={2} /></label>{selectedPublicService && <div className="booking-total"><span>{selectedPublicService.name}<small>{selectedPublicService.duration_minutes} minutos</small></span><strong>{money(selectedPublicService.price)}</strong></div>}<button className="btn btn-primary btn-full" disabled={busy || !publicTime} type="submit">{busy ? <LoaderCircle className="spin" size={18} /> : <CalendarCheck size={18} />} Confirmar agendamento</button><p className="form-footnote"><ShieldCheck size={14} /> Seus dados são enviados somente para esta barbearia.</p></form>}</> : !busy && <div className="booking-card"><h2>Barbearia não encontrada</h2><p>Confira se o link está correto ou entre em contato com o estabelecimento.</p></div>}<footer className="booking-footer">Agendamento online com <strong>AgendaKopcode</strong></footer></div></main>
+    return <main className="booking-page"><div className="booking-shell"><div className="booking-brand"><Brand /><span>AGENDAMENTO ONLINE</span></div>{publicShop ? <><header className="booking-heading" style={{ '--shop-accent': publicShop.theme_color || '#d9b77b' } as React.CSSProperties}><div className="booking-hero" style={publicShop.cover_url ? { backgroundImage: `linear-gradient(180deg, rgba(12,12,11,.36), rgba(12,12,11,.94)), url("${publicShop.cover_url}")` } : undefined}><div className="booking-hero-content">{publicShop.logo_url ? <img className="public-logo" src={publicShop.logo_url} alt={'Logo de ' + publicShop.name} /> : <div className="public-logo public-logo-fallback">{publicShop.name.slice(0, 1).toUpperCase()}</div>}<span className="eyebrow">AGENDA ONLINE</span><h1>{publicShop.name}</h1><p>{publicShop.description || 'Escolha o serviço, o profissional e o melhor horário para você.'}</p>{publicShop.address && <p className="public-address">{publicShop.address}</p>}{publicShop.services.length > 0 && publicShop.barbers.length > 0 && <a className="btn btn-primary public-booking-cta" href="#booking-flow">Agendar agora <ArrowRight size={17}/></a>}</div></div></header>{error && <div className="alert alert-error">{error}</div>}{renderPublicBookingForm()}{customer && <section className="booking-account"><div className="booking-account-header"><div><strong>Olá, {customer.name.split(' ')[0]}!</strong><p>Seus agendamentos ficam aqui.</p></div><button type="button" className="btn btn-outline btn-sm" onClick={() => historyOpen ? setHistoryOpen(false) : void openCustomerHistory()}>{historyOpen ? 'Fechar' : 'Meus agendamentos'}</button></div>{historyOpen && <div className="booking-account-history"><button type="button" className="booking-inline-action" onClick={forgetCustomer}>Trocar cliente / sair</button>{historyError ? <><p role="alert">{historyError}</p><button type="button" className="btn btn-outline" onClick={() => void openCustomerHistory()}>Tentar novamente</button></> : !customerHistory ? <p>Carregando...</p> : <><p><strong>{customerHistory.completed ?? 0}</strong> atendimentos concluídos · <strong>{customerHistory.total ?? 0}</strong> agendamentos</p>{Array.isArray(customerHistory.appointments) && customerHistory.appointments.map((a:any) => <div className="booking-summary" key={a.id}><span>{formatDate(a.starts_at)} às {formatTime(a.starts_at)}</span><span>{a.service || 'Serviço'} · {a.barber || 'Profissional'}</span><span>{{pending:'Pendente',confirmed:'Confirmado',completed:'Concluído',cancelled:'Cancelado',no_show:'Não compareceu'}[a.status as Appointment['status']] || a.status}</span></div>)}</>}</div>}</section>}{galleryImages.length > 0 && <section className="photo-gallery" aria-label="Fotos da barbearia"><div className="gallery-heading"><span className="eyebrow">UM POUCO DO NOSSO TRABALHO</span><span className="gallery-counter">{galleryIndex + 1} / {galleryImages.length}</span></div><div className="gallery-stage"><img key={galleryImages[galleryIndex]?.url} src={galleryImages[galleryIndex]?.url} alt={galleryImages[galleryIndex]?.title || 'Foto da barbearia'} /><div className="gallery-shade" /><div className="gallery-caption"><span>{galleryImages[galleryIndex]?.type}</span><strong>{galleryImages[galleryIndex]?.title}</strong></div>{galleryImages.length > 1 && <><button className="gallery-arrow gallery-prev" type="button" aria-label="Foto anterior" onClick={() => setGalleryIndex(index => (index - 1 + galleryImages.length) % galleryImages.length)}><ChevronLeft size={20} /></button><button className="gallery-arrow gallery-next" type="button" aria-label="Próxima foto" onClick={() => setGalleryIndex(index => (index + 1) % galleryImages.length)}><ChevronRight size={20} /></button></>}</div>{galleryImages.length > 1 && <div className="gallery-dots">{galleryImages.map((image, index) => <button key={image.url} type="button" aria-label={'Ver foto ' + (index + 1)} className={index === galleryIndex ? 'gallery-dot active' : 'gallery-dot'} onClick={() => setGalleryIndex(index)} />)}</div>}</section>}{publicProducts.length > 0 && <section className="public-products"><div className="panel-title"><div><span className="eyebrow">PRODUTOS DISPONÍVEIS</span><h3>Produtos da barbearia</h3><p>Confira os produtos disponíveis para compra no estabelecimento.</p></div><Package /></div><div className="public-product-grid">{publicProducts.map(product => <article className="public-product-card" key={product.id}>{product.photo_url ? <img src={product.photo_url} alt={product.name} /> : <div className="public-product-placeholder"><Package size={26} /></div>}<div><small>{product.category || 'Produto'}</small><strong>{product.name}</strong>{product.description && <p>{product.description}</p>}<b>{money(product.price)}</b></div></article>)}</div></section>}</> : !busy && <div className="booking-card"><h2>Barbearia não encontrada</h2><p>Confira se o link está correto ou entre em contato com o estabelecimento.</p></div>}<footer className="booking-footer">Agendamento online com <strong>AgendaKopcode</strong></footer></div></main>
   }
 
   if (!authReady) return <LoadingScreen />
