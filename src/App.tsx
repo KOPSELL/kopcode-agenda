@@ -1075,7 +1075,7 @@ function App() {
           placeholder="(00) 90000-0000" />
       </label>
       {profileError && <div className="alert alert-error" role="alert">{profileError}</div>}
-      <p className="booking-register-notice"><ShieldCheck size={16}/> Seus dados de acesso aos agendamentos ficam salvos neste navegador. Ao cadastrar, solicitaremos uma mensagem de boas-vindas para esse WhatsApp, se o número da barbearia estiver conectado. Não fazemos cadastro para promoções.</p>
+      <p className="booking-register-notice"><ShieldCheck size={16}/> Seus dados de acesso aos agendamentos ficam salvos neste navegador. Ao cadastrar, solicitaremos uma mensagem de boas-vindas para esse WhatsApp, se o número da barbearia estiver conectado. Esta mensagem é de atendimento, não uma promoção.</p>
       <button className="btn btn-primary btn-full booking-register-submit" type="submit">
         Salvar cadastro e agendar <ArrowRight size={17}/>
       </button>
