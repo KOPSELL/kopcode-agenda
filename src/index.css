@@ -449,3 +449,8 @@
   .booking-date-option{flex-basis:58px}
   .booking-review{gap:10px;padding:12px}
 }
+
+/* Direct access to booking from the shop cover */
+.public-booking-cta{margin:16px auto 0;min-height:46px;width:min(250px,100%);font-size:13px}
+#booking-flow{scroll-margin-top:14px}
+@media(max-width:760px){.booking-page .booking-hero-content .public-logo{width:82px;height:82px;margin-bottom:9px}.booking-page .booking-heading{padding-bottom:13px}.public-booking-cta{margin-top:13px;min-height:46px}}
