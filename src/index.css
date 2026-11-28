@@ -454,3 +454,15 @@
 .public-booking-cta{margin:16px auto 0;min-height:46px;width:min(250px,100%);font-size:13px}
 #booking-flow{scroll-margin-top:14px}
 @media(max-width:760px){.booking-page .booking-hero-content .public-logo{width:82px;height:82px;margin-bottom:9px}.booking-page .booking-heading{padding-bottom:13px}.public-booking-cta{margin-top:13px;min-height:46px}}
+
+
+/* First-visit client account registration */
+.booking-register{gap:15px;margin-bottom:18px;scroll-margin-top:14px}
+.booking-register h2{font:800 clamp(22px,5vw,28px)/1.2 var(--serif);letter-spacing:-.65px;margin:-2px 0 0}
+.booking-register>p:not(.booking-register-notice){font-size:13px;color:var(--muted);line-height:1.6;margin:0 0 2px}
+.booking-register label{font-size:13px}
+.booking-register input{min-height:48px;font-size:16px}
+.booking-register-notice{display:flex;align-items:flex-start;gap:9px;padding:12px 13px;border-radius:10px;background:rgba(143,213,174,.07);border:1px solid rgba(143,213,174,.16);font-size:11px;line-height:1.7;color:#c5c6bd;margin:1px 0 0}
+.booking-register-notice svg{color:var(--green);flex-shrink:0;margin-top:1px}
+.booking-register-submit{min-height:52px;font-size:14px}
+@media(max-width:760px){.booking-register{padding:21px 17px}}
