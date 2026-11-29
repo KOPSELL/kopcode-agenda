@@ -466,3 +466,21 @@
 .booking-register-notice svg{color:var(--green);flex-shrink:0;margin-top:1px}
 .booking-register-submit{min-height:52px;font-size:14px}
 @media(max-width:760px){.booking-register{padding:21px 17px}}
+
+/* WhatsApp QR / phone pairing on barbershop settings */
+.whatsapp-connect-panel{display:grid;gap:14px}
+.whatsapp-connect-panel h3,.whatsapp-connect-panel>p{margin:0}
+.whatsapp-connect-methods{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:4px;border:1px solid var(--line);border-radius:11px;background:#171715}
+.whatsapp-connect-methods button{min-height:42px;padding:9px 8px;border:1px solid transparent;border-radius:8px;background:transparent;color:#bdb9b0;font-weight:700;font-size:12px}
+.whatsapp-connect-methods button.active{background:rgba(217,183,123,.14);border-color:rgba(217,183,123,.35);color:var(--gold)}
+.whatsapp-phone-field{font-size:12px}
+.whatsapp-connect-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.whatsapp-connect-actions .btn{flex:1;min-height:44px;min-width:130px}
+.whatsapp-connected{display:flex;gap:9px;align-items:center;border:1px solid rgba(143,213,174,.32);background:rgba(143,213,174,.09);color:var(--green);padding:12px;border-radius:10px;font-size:13px;font-weight:700}
+.whatsapp-pairing-panel,.whatsapp-qr-panel{display:grid;gap:13px;justify-items:start;padding:17px;border:1px solid var(--line);border-radius:12px;background:#1b1a17;min-width:0}
+.whatsapp-pairing-panel h4,.whatsapp-qr-panel h4{font-size:13px;margin:0}
+.whatsapp-pairing-panel p,.whatsapp-qr-panel p{font-size:12px;color:#c0bab0;line-height:1.7;margin:0}
+.whatsapp-pairing-panel small,.whatsapp-instance-label{color:var(--muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.whatsapp-pairing-code{display:block;width:100%;text-align:center;font:800 clamp(25px,6vw,35px)/1.3 var(--serif);letter-spacing:.14em;color:var(--gold);padding:14px 9px;border:1px dashed rgba(217,183,123,.4);border-radius:11px;background:#11110f;user-select:all}
+.whatsapp-qr-panel{justify-items:center;text-align:center}
+@media(max-width:410px){.whatsapp-connect-methods button{font-size:11px}.whatsapp-connect-actions{flex-direction:column;align-items:stretch}.whatsapp-connect-actions .btn{width:100%}}
