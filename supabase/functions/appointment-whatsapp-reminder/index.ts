@@ -93,8 +93,68 @@ Deno.serve(async (req) => {
   const auth = await db.rpc('agenda_reminder_is_authorized',{p_token:token})
   if (auth.error || auth.data !== true) return json({error:'Unauthorized'},401)
 
-  const body = await req.json().catch(() => ({})) as {dry_run?:boolean}
+  const body = await req.json().catch(() => ({})) as {dry_run?:boolean; diagnostic?:boolean; appointment_id?:string}
   if (body.dry_run === true) return json({ok:true,authorized:true,dry_run:true,features:['new-booking-thanks','appointment-reminder']})
+
+  // Read-only delivery diagnosis, guarded by the same server-only cron token.
+  // Never return full numbers, message bodies, Evolution credentials or WhatsApp JIDs.
+  if (body.diagnostic === true) {
+    const appointmentId = String(body.appointment_id || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(appointmentId))
+      return json({error:'Invalid appointment ID'},400)
+    const {data:a,error:aError} = await db.from('appointments')
+      .select('id,barbershop_id,client_phone,created_at')
+      .eq('id',appointmentId).maybeSingle()
+    if (aError || !a) return json({error:'Appointment not found'},404)
+    const {data:conn} = await db.from('whatsapp_connections')
+      .select('instance_name,active').eq('barbershop_id',a.barbershop_id).maybeSingle()
+    const number = normalizeBrazilianPhone(a.client_phone)
+    if (!conn?.instance_name || !number) return json({
+      ok:true,appointment_id:a.id,has_connection:Boolean(conn),valid_phone:Boolean(number)})
+    const instance=encodeURIComponent(conn.instance_name)
+    const headers={apikey:api,'Content-Type':'application/json'}
+    const [stateResp,lookupResp,historyResp]=await Promise.all([
+      fetch(evo+'/instance/connectionState/'+instance,{headers,signal:AbortSignal.timeout(7000)}),
+      fetch(evo+'/instance/fetchInstances?instanceName='+instance,{headers,signal:AbortSignal.timeout(7000)}),
+      fetch(evo+'/chat/findMessages/'+instance,{method:'POST',headers,
+        body:JSON.stringify({where:{key:{remoteJid:number+'@s.whatsapp.net'}},page:1,limit:20}),
+        signal:AbortSignal.timeout(12000)})
+    ])
+    const [state,found,history]=await Promise.all([
+      stateResp.json().catch(()=>({})),
+      lookupResp.json().catch(()=>({})),
+      historyResp.json().catch(()=>({}))
+    ])
+    const items=Array.isArray(found)?found:(Array.isArray(found?.instances)?found.instances:[])
+    const inst=items.find((x:any)=>
+      [x?.instance?.instanceName,x?.instanceName,x?.name].includes(conn.instance_name))
+    const owner=String(inst?.instance?.ownerJid||inst?.ownerJid||inst?.instance?.owner||inst?.owner||'')
+      .split('@')[0].split(':')[0].replace(/\D/g,'')
+    const phoneSuffix=number.slice(-4), ownerSuffix=owner.slice(-4)
+    const records=Array.isArray(history)?history:
+      Array.isArray(history?.messages?.records)?history.messages.records:
+      Array.isArray(history?.records)?history.records:[]
+    const sentRecords=records.filter((m:any)=>
+      m?.key?.fromMe===true && String(m?.key?.remoteJid||'').startsWith(number+'@'))
+      .slice(0,12)
+    return json({
+      ok:true,appointment_id:a.id,
+      recipient_ends:phoneSuffix,
+      owner_ends:ownerSuffix||null,
+      recipient_is_connected_number:ownerSuffix ? ownerSuffix===phoneSuffix : null,
+      state:state?.instance?.state||state?.state||'unknown',
+      connection_active:conn.active,
+      instance_info_ok:lookupResp.ok,
+      history_http_status:historyResp.status,
+      matching_outgoing_messages:sentRecords.length,
+      delivery_states:sentRecords.map((m:any)=>({
+        status:String(m?.status||'unknown').slice(0,40),
+        updates:Array.isArray(m?.MessageUpdate)
+          ? m.MessageUpdate.map((u:any)=>String(u?.status||'').slice(0,40)).slice(-5):[],
+        timestamp:String(m?.messageTimestamp||'').slice(0,20)
+      }))
+    })
+  }
 
   const send = async (job: Job,kind:'booking'|'reminder') => {
     const phone = normalizeBrazilianPhone(job.phone)
