@@ -49,6 +49,27 @@ const extractPairingCode = (payload: any): string | null => {
   return /^[A-Z0-9]{8}$/.test(normalized) ? normalized : null;
 };
 
+// Somente owner/ownerJid prova qual conta foi vinculada. O campo "number"
+// da configuração pode conter apenas o número digitado para parear.
+const extractLinkedNumber = (payload: any, instanceName: string): string | null => {
+  const records = Array.isArray(payload) ? payload :
+    Array.isArray(payload?.instances) ? payload.instances :
+    Array.isArray(payload?.data) ? payload.data : [];
+  const item = records.find((record: any) => {
+    const name = record?.instance?.instanceName ?? record?.instance?.name ??
+      record?.instanceName ?? record?.name;
+    return name === instanceName;
+  });
+  const owner = item?.instance?.ownerJid ?? item?.instance?.owner ??
+    item?.ownerJid ?? item?.owner;
+  if (typeof owner !== "string" || !owner.trim()) return null;
+  const numberPart = owner.split("@")[0].split(":")[0];
+  return normalizeNumber(numberPart);
+};
+
+const maskPhone = (phone: string | null): string | null =>
+  phone ? "••••" + phone.slice(-4) : null;
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -114,7 +135,8 @@ Deno.serve(async (req) => {
     if (!["qr", "pairing", "status"].includes(mode)) {
       return json({ error: "Método de conexão inválido." }, 400);
     }
-    const phone = mode === "pairing" ? normalizeNumber(body?.phone) : null;
+    const phone = mode === "pairing" || mode === "status"
+      ? normalizeNumber(body?.phone) : null;
     if (mode === "pairing" && !phone) {
       return json({ error: "Informe um WhatsApp válido com DDD (10 ou 11 dígitos)." }, 400);
     }
@@ -192,6 +214,7 @@ Deno.serve(async (req) => {
 
     // 4. Criar a instância somente quando necessário
     let createdQr: string | null = null;
+    let createdPairingCode: string | null = null;
 
     if (!existing) {
       const created = await evolutionRequest(
@@ -200,13 +223,15 @@ Deno.serve(async (req) => {
         {
           instanceName,
           integration: "WHATSAPP-BAILEYS",
-          qrcode: mode !== "pairing",
+          // Evolution pode gerar o código na criação ao passar o número.
+          qrcode: true,
           ...(phone ? { number: phone } : {}),
         },
       );
 
       if (created.ok) {
         createdQr = extractQr(created.data);
+        createdPairingCode = extractPairingCode(created.data);
       } else {
         // Verificar se a instância já existia na Evolution.
         const lookup = await evolutionRequest(
@@ -283,19 +308,56 @@ Deno.serve(async (req) => {
 
     const alreadyConnected = state === "open";
 
+    // Estado "open" não é suficiente para afirmar que o número digitado foi
+    // conectado. A sessão pode pertencer a um WhatsApp anterior da barbearia.
+    let linkedNumber: string | null = null;
+    if (alreadyConnected) {
+      const lookup = await evolutionRequest(
+        "/instance/fetchInstances?instanceName=" + encodeURIComponent(instanceName),
+      );
+      if (lookup.ok) linkedNumber = extractLinkedNumber(lookup.data, instanceName);
+    }
+    const linkedNumberMasked = maskPhone(linkedNumber);
+    const otherNumberConnected = Boolean(phone && linkedNumber && phone !== linkedNumber);
+    const verifiedConnection = alreadyConnected && Boolean(linkedNumber);
+
     if (mode === "status") {
       return json({
         success: true,
         barbershop_id: barbershopId,
         instance_name: instanceName,
-        connected: alreadyConnected,
-        message: alreadyConnected ? "WhatsApp conectado e pronto para uso." : "Ainda não conectado. Confirme no aplicativo e tente novamente.",
+        connected: verifiedConnection && !otherNumberConnected,
+        other_number_connected: otherNumberConnected,
+        linked_number_masked: linkedNumberMasked,
+        number_matches: phone ? linkedNumber === phone : null,
+        message: otherNumberConnected
+          ? "Esta instância já está conectada a outro WhatsApp (" + linkedNumberMasked + "). O número digitado ainda NÃO foi vinculado. Desvincule a sessão antiga antes de conectar outro número."
+          : verifiedConnection
+            ? "A Evolution informa sessão ativa para o número final " + linkedNumber?.slice(-4) + ". Confirme em Aparelhos conectados no celular."
+            : alreadyConnected
+              ? "A Evolution indica sessão aberta, mas não foi possível verificar o número conectado. Confira no WhatsApp e no Evolution Manager."
+              : "Ainda não conectado. Autorize a conexão pelo celular e verifique novamente.",
       });
     }
 
-    // 7. Obter QR Code da instância existente ou recém-criada
+    if (alreadyConnected && otherNumberConnected) {
+      return json({
+        error: "Já existe um WhatsApp conectado nesta barbearia (final " + linkedNumber?.slice(-4) + "). O número informado ainda NÃO foi conectado. Desvincule o antigo no WhatsApp ou no Evolution Manager antes de gerar um novo código.",
+        connected: false,
+        linked_number_masked: linkedNumberMasked,
+        other_number_connected: true,
+      }, 409);
+    }
+    if (alreadyConnected && !linkedNumber) {
+      return json({
+        error: "A Evolution indica sessão ativa, mas não informou o número vinculado. Não é seguro afirmar que o número digitado conectou. Verifique a sessão no Evolution Manager e no WhatsApp.",
+        connected: false,
+      }, 409);
+    }
+
+    // 7. Obter QR Code ou código da instância, sem reconectar uma sessão ativa.
     let qr = createdQr;
-    let pairingCode: string | null = null;
+    let pairingCode: string | null = createdPairingCode;
 
     if (!alreadyConnected) {
       const connect = await evolutionRequest(
@@ -318,7 +380,7 @@ Deno.serve(async (req) => {
       }
 
       qr = extractQr(connect.data) || qr;
-      pairingCode = extractPairingCode(connect.data);
+      pairingCode = extractPairingCode(connect.data) || pairingCode;
     }
 
     // 8. Registrar a associação com a barbearia
@@ -363,12 +425,14 @@ Deno.serve(async (req) => {
       barbershop_id: barbershopId,
       barbershop_name: shop.name,
       instance_name: instanceName,
-      connected: alreadyConnected,
+      connected: verifiedConnection,
+      linked_number_masked: linkedNumberMasked,
+      number_matches: phone ? linkedNumber === phone : null,
       qrcode: mode === "qr" ? qr : null,
       pairing_code: mode === "pairing" ? pairingCode : null,
       webhook_url: WEBHOOK_URL,
-      message: alreadyConnected
-        ? "WhatsApp já conectado. Webhook atualizado."
+      message: verifiedConnection
+        ? "Já existia um WhatsApp conectado a esta barbearia (final " + linkedNumber?.slice(-4) + ")."
         : mode === "pairing"
           ? "Digite o código de pareamento no WhatsApp e verifique a conexão."
           : qr
