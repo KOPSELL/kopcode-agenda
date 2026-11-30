@@ -89,6 +89,7 @@ function App() {
   const [whatsappPhone, setWhatsappPhone] = useState('')
   const [whatsappPairingCode, setWhatsappPairingCode] = useState('')
   const [whatsappConnected, setWhatsappConnected] = useState(false)
+  const [whatsappLinkedMasked, setWhatsappLinkedMasked] = useState('')
   const [shop, setShop] = useState<Shop | null>(null)
   const [barberProfile, setBarberProfile] = useState<Barber | null>(null)
   const [barberEmail, setBarberEmail] = useState('')
@@ -761,6 +762,7 @@ function App() {
     setWhatsappQr('')
     setWhatsappPairingCode('')
     setWhatsappConnected(false)
+    setWhatsappLinkedMasked('')
     setWhatsappInstance('')
     setWhatsappPhone(shop?.phone || '')
   }, [shop?.id])
@@ -770,11 +772,13 @@ function App() {
     const digits = whatsappPhone.replace(/\D/g, '')
     const localPhone = digits.startsWith('55') && (digits.length === 12 || digits.length === 13)
       ? digits.slice(2) : digits
-    if (mode === 'pairing' && ![10, 11].includes(localPhone.length)) {
+    if ((mode === 'pairing' || (mode === 'status' && whatsappMethod === 'pairing')) && ![10, 11].includes(localPhone.length)) {
       setError('Informe o número do WhatsApp com DDD (ex.: 54999999999).')
       return
     }
     setWhatsappBusy(true)
+    setWhatsappConnected(false)
+    setWhatsappLinkedMasked('')
     if (mode !== 'status') {
       setWhatsappQr('')
       setWhatsappPairingCode('')
@@ -786,7 +790,8 @@ function App() {
         body: {
           barbershop_id: shop.id,
           mode,
-          ...(mode === 'pairing' ? { phone: '55' + localPhone } : {}),
+          ...((mode === 'pairing' || (mode === 'status' && whatsappMethod === 'pairing'))
+            ? { phone: '55' + localPhone } : {}),
         },
       })
       if (invokeError || data?.error) {
@@ -800,10 +805,11 @@ function App() {
       }
       setWhatsappInstance(data?.instance_name || '')
       setWhatsappConnected(Boolean(data?.connected))
+      setWhatsappLinkedMasked(data?.linked_number_masked || '')
       if (data?.connected) {
         setWhatsappQr('')
         setWhatsappPairingCode('')
-        setNotice('WhatsApp conectado à barbearia! Atendimento habilitado.')
+        setNotice(data?.message || 'Sessão ativa na Evolution. Confira o WhatsApp no celular.')
       } else if (mode === 'status') {
         setNotice(data?.message || 'O WhatsApp ainda não foi vinculado. Confirme no celular e verifique novamente.')
       } else if (mode === 'pairing') {
@@ -1209,7 +1215,7 @@ function App() {
       Verificar conexão
     </button>
   </div>
-  {whatsappConnected && <div className="whatsapp-connected" role="status"><CheckCircle2 size={17} /> WhatsApp conectado!</div>}
+  {whatsappConnected && <div className="whatsapp-connected" role="status"><CheckCircle2 size={17} /> Sessão ativa na Evolution{whatsappLinkedMasked ? ' · ' + whatsappLinkedMasked : ''}. Confira em Aparelhos conectados no celular.</div>}
   {whatsappMethod === 'pairing' && whatsappPairingCode && !whatsappConnected && <div className="whatsapp-pairing-panel">
     <h4>Seu código de conexão</h4>
     <strong className="whatsapp-pairing-code" aria-label={'Código ' + whatsappPairingCode}>{whatsappPairingCode.slice(0, 4)}-{whatsappPairingCode.slice(4)}</strong>
