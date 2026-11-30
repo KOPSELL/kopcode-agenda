@@ -1215,17 +1215,64 @@ function App() {
       Verificar conexão
     </button>
   </div>
+  <section className="whatsapp-connect-tutorial" aria-label="Tutorial de conexão do WhatsApp">
+    <div className="whatsapp-tutorial-heading">
+      <span className="whatsapp-tutorial-eyebrow">PASSO A PASSO</span>
+      <h4>Como conectar seu WhatsApp {whatsappMethod === 'pairing' ? 'com código' : 'com QR Code'}</h4>
+      <p>Faça os passos no celular que já usa o WhatsApp da barbearia.</p>
+    </div>
+    <ol className="whatsapp-tutorial-steps">
+      <li><span className="whatsapp-tutorial-number" aria-hidden="true">1</span><div>
+        <strong>Prepare a conexão no AgendaKopcode</strong>
+        <p>{whatsappMethod === 'pairing'
+          ? 'Digite o número com DDD no campo acima e clique em Gerar código. Um código de 8 caracteres aparecerá nesta tela.'
+          : 'Clique em Gerar QR Code. O código aparecerá nesta tela para ser lido pelo celular.'}</p>
+      </div></li>
+      <li><span className="whatsapp-tutorial-number" aria-hidden="true">2</span><div>
+        <strong>Abra os aparelhos conectados no celular</strong>
+        <div className="whatsapp-tutorial-platforms">
+          <p><b>Android:</b> WhatsApp → menu <b>⋮</b> (três pontinhos) → <b>Aparelhos conectados</b>.</p>
+          <p><b>iPhone:</b> WhatsApp → <b>Configurações / Ajustes</b> → <b>Aparelhos conectados</b>.</p>
+        </div>
+      </div></li>
+      <li><span className="whatsapp-tutorial-number" aria-hidden="true">3</span><div>
+        <strong>Toque em Conectar aparelho</strong>
+        <p>Se solicitado, confirme com sua digital, Face ID ou senha do celular.</p>
+      </div></li>
+      <li><span className="whatsapp-tutorial-number" aria-hidden="true">4</span><div>
+        <strong>{whatsappMethod === 'pairing' ? 'Digite o código de conexão' : 'Leia o QR Code'}</strong>
+        <p>{whatsappMethod === 'pairing'
+          ? 'Na tela da câmera, procure Conectar com número de telefone (ou opção semelhante). Toque nela e digite o código de 8 caracteres mostrado no AgendaKopcode. Se o WhatsApp mostrar uma notificação para inserir o código, siga as instruções da notificação.'
+          : 'A câmera do WhatsApp será aberta. Aponte para o QR Code exibido no AgendaKopcode. Se estiver usando o sistema no mesmo celular, abra o QR Code em um computador ou escolha Código pelo número.'}</p>
+      </div></li>
+      <li><span className="whatsapp-tutorial-number" aria-hidden="true">5</span><div>
+        <strong>Confirme que conectou</strong>
+        <p>Volte ao AgendaKopcode, clique em <b>Verificar conexão</b> e confira se o novo aparelho aparece na lista de Aparelhos conectados do WhatsApp.</p>
+      </div></li>
+    </ol>
+    <div className="whatsapp-tutorial-help">
+      <ShieldCheck size={16} aria-hidden="true" />
+      <p>{whatsappMethod === 'pairing'
+        ? 'Esse código vincula um aparelho; não é o código SMS de login do WhatsApp. Se o código for recusado ou expirar, gere outro ou tente pelo QR Code.'
+        : 'O WhatsApp precisa estar ativo no celular principal. Se o QR Code expirar, gere um novo. Não é necessário informar código SMS de login.'}</p>
+    </div>
+    <a className="whatsapp-tutorial-official-link" href={whatsappMethod === 'pairing'
+      ? 'https://faq.whatsapp.com/1324084875126592/'
+      : 'https://faq.whatsapp.com/1317564962315842/'} target="_blank" rel="noopener noreferrer">
+      Ajuda oficial do WhatsApp <ExternalLink size={13} aria-hidden="true" />
+    </a>
+  </section>
   {whatsappConnected && <div className="whatsapp-connected" role="status"><CheckCircle2 size={17} /> Sessão ativa na Evolution{whatsappLinkedMasked ? ' · ' + whatsappLinkedMasked : ''}. Confira em Aparelhos conectados no celular.</div>}
   {whatsappMethod === 'pairing' && whatsappPairingCode && !whatsappConnected && <div className="whatsapp-pairing-panel">
     <h4>Seu código de conexão</h4>
     <strong className="whatsapp-pairing-code" aria-label={'Código ' + whatsappPairingCode}>{whatsappPairingCode.slice(0, 4)}-{whatsappPairingCode.slice(4)}</strong>
     <button className="btn btn-outline btn-sm" type="button" onClick={() => void copyPairingCode()}><Copy size={14} /> Copiar código</button>
-    <p>No celular: WhatsApp → Aparelhos conectados → Conectar aparelho → Conectar com número de telefone. Digite o código acima e autorize.</p>
+    <p>Use este código no passo 4 do tutorial acima e depois clique em Verificar conexão.</p>
     <small>O código pode expirar. Se falhar, gere outro ou use o QR Code.</small>
   </div>}
   {whatsappMethod === 'qr' && whatsappQr && !whatsappConnected && <div className="whatsapp-qr-panel">
     <h4>Leia o QR Code pelo WhatsApp</h4>
-    <p>No celular: WhatsApp → Aparelhos conectados → Conectar aparelho.</p>
+    <p>Use a câmera do WhatsApp conforme o passo 4 do tutorial acima.</p>
     <img className="whatsapp-qr-image" style={{ display: 'block', width: 240, maxWidth: '100%', height: 'auto', background: '#fff', padding: 12, borderRadius: 12, margin: '16px auto' }} src={whatsappQr.startsWith('data:') ? whatsappQr : 'data:image/png;base64,' + whatsappQr} alt="QR Code para conectar o WhatsApp" />
   </div>}
   {whatsappInstance && <small className="whatsapp-instance-label">Instância: {whatsappInstance}</small>}
