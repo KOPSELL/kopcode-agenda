@@ -5,7 +5,7 @@ import {
   Menu, Plus, Scissors, Settings, Share2, ShieldCheck, Users, Wallet,
   X, LoaderCircle, ExternalLink, Link as LinkIcon, LayoutDashboard, CalendarCheck,
   Store, Sparkles, ImagePlus, ChevronLeft, ChevronRight, Package, Tags, ReceiptText, TrendingUp,
-  Bell, Smartphone, MonitorSmartphone, QrCode, Share, MoreVertical, Home, Wifi, HelpCircle, Check, AlertTriangle
+  Bell, Smartphone, QrCode, Share, MoreVertical, Home, HelpCircle, Check, AlertTriangle
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
@@ -204,7 +204,6 @@ function App() {
   const [notificationSubscribed, setNotificationSubscribed] = useState(false)
   const [notificationBusy, setNotificationBusy] = useState(false)
   const [notificationMessage, setNotificationMessage] = useState('')
-  const [installDismissed, setInstallDismissed] = useState(false)
 
   // Inicializa o OneSignal apenas nas páginas internas, nunca na agenda pública.
   useEffect(() => {
