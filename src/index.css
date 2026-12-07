@@ -580,3 +580,10 @@
 .push-final-help strong{font-size:13px}
 .push-final-help p{font-size:12px;line-height:1.7;margin:7px 0 0;color:var(--muted)}
 @media(max-width:540px){.push-os-tabs button,.barber-shortcut-tabs button{font-size:11px;gap:5px}.push-guide-steps>li{grid-template-columns:28px minmax(0,1fr);gap:10px}.push-step-number{width:27px;height:27px}.push-activation-actions{flex-direction:column}.push-activation-actions .btn{width:100%}}
+
+.whatsapp-pairing-troubleshooting{display:grid;gap:10px;width:100%;border:1px solid rgba(217,183,123,.3);background:rgba(217,183,123,.065);border-radius:12px;padding:14px}
+.whatsapp-pairing-troubleshooting>strong{font-size:13px;color:var(--gold)}
+.whatsapp-pairing-troubleshooting p{margin:0;font-size:12px;line-height:1.65;color:#ded8cc}
+.whatsapp-pairing-troubleshooting p b{color:var(--gold)}
+.whatsapp-pairing-troubleshooting>a{display:inline-flex;gap:6px;align-items:center;color:var(--gold);font-size:11px;text-decoration:underline}
+.whatsapp-pairing-advice{font-size:12px;line-height:1.7;color:var(--muted);border-left:3px solid var(--gold);padding:9px 12px;background:rgba(217,183,123,.06)}

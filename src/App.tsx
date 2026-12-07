@@ -91,6 +91,8 @@ function App() {
   const [whatsappPairingCode, setWhatsappPairingCode] = useState('')
   const [whatsappConnected, setWhatsappConnected] = useState(false)
   const [whatsappLinkedMasked, setWhatsappLinkedMasked] = useState('')
+  const [whatsappConnectionState, setWhatsappConnectionState] = useState('')
+  const [whatsappPairingGeneratedAt, setWhatsappPairingGeneratedAt] = useState<number | null>(null)
   const [shop, setShop] = useState<Shop | null>(null)
   const [barberProfile, setBarberProfile] = useState<Barber | null>(null)
   const [barberAppointmentOpen, setBarberAppointmentOpen] = useState(false)
@@ -911,6 +913,8 @@ function App() {
     setWhatsappPairingCode('')
     setWhatsappConnected(false)
     setWhatsappLinkedMasked('')
+    setWhatsappConnectionState('')
+    setWhatsappPairingGeneratedAt(null)
     setWhatsappInstance('')
     setWhatsappPhone(shop?.phone || '')
   }, [shop?.id])
@@ -927,6 +931,10 @@ function App() {
     setWhatsappBusy(true)
     setWhatsappConnected(false)
     setWhatsappLinkedMasked('')
+    if (mode !== 'status') {
+      setWhatsappPairingGeneratedAt(null)
+      setWhatsappConnectionState('')
+    }
     if (mode !== 'status') {
       setWhatsappQr('')
       setWhatsappPairingCode('')
@@ -954,6 +962,7 @@ function App() {
       setWhatsappInstance(data?.instance_name || '')
       setWhatsappConnected(Boolean(data?.connected))
       setWhatsappLinkedMasked(data?.linked_number_masked || '')
+      setWhatsappConnectionState(data?.connection_state || '')
       if (data?.connected) {
         setWhatsappQr('')
         setWhatsappPairingCode('')
@@ -963,7 +972,8 @@ function App() {
       } else if (mode === 'pairing') {
         if (!data?.pairing_code) throw new Error('Código indisponível. Tente novamente ou escolha QR Code.')
         setWhatsappPairingCode(String(data.pairing_code).replace(/[^a-zA-Z0-9]/g, '').toUpperCase())
-        setNotice('Código gerado! Autorize a conexão no WhatsApp do celular.')
+        setWhatsappPairingGeneratedAt(Date.now())
+        setNotice('Código recebido da Evolution. A conexão só estará pronta quando o WhatsApp confirmar e o status mudar para conectado.')
       } else {
         if (!data?.qrcode) throw new Error('A conexão foi criada, mas o QR Code não foi recebido.')
         setWhatsappQr(data.qrcode)
@@ -975,6 +985,33 @@ function App() {
       setWhatsappBusy(false)
     }
   }
+
+  useEffect(() => {
+    if (!shop?.id || whatsappConnected || !whatsappPairingCode || whatsappMethod !== 'pairing') return
+    // Apenas verifica o status. Não gera novos códigos nem reinicia a instância.
+    let active = true
+    const timer = window.setInterval(async () => {
+      if (!active || document.hidden) return
+      try {
+        const raw = whatsappPhone.replace(/\D/g, '')
+        const local = raw.startsWith('55') && (raw.length === 12 || raw.length === 13)
+          ? raw.slice(2) : raw
+        const {data,error} = await supabase.functions.invoke('whatsapp-connect',{
+          body:{barbershop_id:shop.id,mode:'status',phone:'55'+local}
+        })
+        if (!active || error || data?.error) return
+        setWhatsappConnectionState(data?.connection_state||'')
+        setWhatsappConnected(Boolean(data?.connected))
+        if (data?.connected) {
+          setWhatsappLinkedMasked(data?.linked_number_masked||'')
+          setWhatsappPairingCode('')
+          setWhatsappPairingGeneratedAt(null)
+          setNotice('WhatsApp conectado e verificado! A IA já pode usar este número.')
+        }
+      } catch { /* Falhas transitórias não devem apagar o código exibido. */ }
+    }, 7000)
+    return () => {active = false; window.clearInterval(timer)}
+  }, [shop?.id, whatsappConnected, whatsappMethod, whatsappPairingCode, whatsappPhone])
 
   const copyPairingCode = async () => {
     if (!whatsappPairingCode) return
@@ -1560,8 +1597,16 @@ function App() {
     <strong className="whatsapp-pairing-code" aria-label={'Código ' + whatsappPairingCode}>{whatsappPairingCode.slice(0, 4)}-{whatsappPairingCode.slice(4)}</strong>
     <button className="btn btn-outline btn-sm" type="button" onClick={() => void copyPairingCode()}><Copy size={14} /> Copiar código</button>
     <p>Use este código no passo 4 do tutorial acima e depois clique em Verificar conexão.</p>
-    <small>O código pode expirar. Se falhar, gere outro ou use o QR Code.</small>
+    <small>O código pode expirar. Se o WhatsApp disser que não foi possível vincular o aparelho, não significa que a digitação esteja errada.</small>
+    <div className="whatsapp-pairing-troubleshooting" role="status">
+      <strong>Conexão ainda não confirmada</strong>
+      <p>Estado da Evolution: <b>{whatsappConnectionState || 'verificando...'}</b>. A tela verifica automaticamente a cada 7 segundos. Só considera conectado quando a Evolution informa sessão ativa para o mesmo número.</p>
+      <p>Na Evolution API 2.3.7 existe um erro conhecido: o código é gerado, mas o WhatsApp pode recusá-lo. Se isso acontecer, experimente a aba <b>QR Code</b>. Se o QR Code também falhar, a instalação da Evolution/Baileys precisa ser avaliada e atualizada com backup, sem apagar instâncias ativas.</p>
+      <small>{whatsappPairingGeneratedAt ? 'Código solicitado nesta sessão. Gere outro se expirar, ou tente o QR Code.' : ''}</small>
+      <a href="https://github.com/evolution-foundation/evolution-api/issues/2696" target="_blank" rel="noopener noreferrer">Ver problema documentado da Evolution <ExternalLink size={13}/></a>
+    </div>
   </div>}
+  {whatsappMethod === 'pairing' && !whatsappPairingCode && !whatsappConnected && <p className="whatsapp-pairing-advice">Se o código de oito caracteres não funcionar, use <b>QR Code</b>. Na Evolution API 2.3.7 a geração do código não garante que o WhatsApp consiga parear.</p>}
   {whatsappMethod === 'qr' && whatsappQr && !whatsappConnected && <div className="whatsapp-qr-panel">
     <h4>Leia o QR Code pelo WhatsApp</h4>
     <p>Use a câmera do WhatsApp conforme o passo 4 do tutorial acima.</p>
