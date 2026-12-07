@@ -306,6 +306,10 @@ Deno.serve(async (req) => {
       connectionState.data?.state ||
       "";
 
+    if (!connectionState.ok) {
+      console.error("Evolution connectionState failed",connectionState.status);
+      return json({error:"Não foi possível consultar a conexão na Evolution. Verifique se o servidor está disponível."},502);
+    }
     const alreadyConnected = state === "open";
 
     // Estado "open" não é suficiente para afirmar que o número digitado foi
@@ -327,6 +331,7 @@ Deno.serve(async (req) => {
         barbershop_id: barbershopId,
         instance_name: instanceName,
         connected: verifiedConnection && !otherNumberConnected,
+        connection_state: state || "unknown",
         other_number_connected: otherNumberConnected,
         linked_number_masked: linkedNumberMasked,
         number_matches: phone ? linkedNumber === phone : null,
@@ -356,6 +361,8 @@ Deno.serve(async (req) => {
     }
 
     // 7. Obter QR Code ou código da instância, sem reconectar uma sessão ativa.
+    // Em "connecting", a Evolution pode devolver o mesmo código anterior:
+    // um novo GET não renova necessariamente a sessão de pareamento.
     let qr = createdQr;
     let pairingCode: string | null = createdPairingCode;
 
@@ -381,6 +388,15 @@ Deno.serve(async (req) => {
 
       qr = extractQr(connect.data) || qr;
       pairingCode = extractPairingCode(connect.data) || pairingCode;
+      if (mode === "pairing") {
+        console.info("Evolution pairing diagnostics",{
+          instance:instanceName,
+          state,
+          createdCode:Boolean(createdPairingCode),
+          connectCode:Boolean(extractPairingCode(connect.data)),
+          httpStatus:connect.status,
+        });
+      }
     }
 
     // 8. Registrar a associação com a barbearia
@@ -426,6 +442,7 @@ Deno.serve(async (req) => {
       barbershop_name: shop.name,
       instance_name: instanceName,
       connected: verifiedConnection,
+      connection_state: state || "unknown",
       linked_number_masked: linkedNumberMasked,
       number_matches: phone ? linkedNumber === phone : null,
       qrcode: mode === "qr" ? qr : null,
