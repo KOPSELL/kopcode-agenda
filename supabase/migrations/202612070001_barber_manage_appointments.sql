@@ -68,6 +68,9 @@ begin
   if v_phone !~ '^[1-9][0-9]{9,10}$' then
     raise exception 'Informe o WhatsApp do cliente com DDD (10 ou 11 dígitos).';
   end if;
+  if length(coalesce(p_notes,'')) > 500 then
+    raise exception 'As observações devem ter até 500 caracteres.';
+  end if;
   if p_status not in ('pending','confirmed','cancelled') then
     raise exception 'Status não permitido para edição do agendamento.';
   end if;
