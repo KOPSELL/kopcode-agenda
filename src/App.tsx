@@ -1428,7 +1428,7 @@ function App() {
           {appointments.length === 0 && <div className="empty-state"><CalendarDays size={26} /><p>Você ainda não possui agendamentos.</p></div>}
         </div></section>
         <div className="privacy-banner"><ShieldCheck /><div><strong>Acesso individual protegido</strong><p>Seu login não permite consultar financeiro geral, outros profissionais ou dados de outra barbearia.</p></div></div>
-      </section>{barberAppointmentOpen && <div className="completion-modal-backdrop" role="presentation" onMouseDown={event => { if(event.target===event.currentTarget&&!barberAppointmentBusy)setBarberAppointmentOpen(false) }}>
+      </section>}{barberAppointmentOpen && <div className="completion-modal-backdrop" role="presentation" onMouseDown={event => { if(event.target===event.currentTarget&&!barberAppointmentBusy)setBarberAppointmentOpen(false) }}>
   <section className="completion-modal barber-appointment-modal" role="dialog" aria-modal="true" aria-labelledby="barber-appointment-title">
     <div className="panel-title"><div><span className="eyebrow">MINHA AGENDA</span><h2 id="barber-appointment-title">{barberAppointmentEditing?'Editar agendamento':'Novo agendamento'}</h2><p>{barberProfile.name} · somente seus horários</p></div>
       <button type="button" className="icon-button" disabled={barberAppointmentBusy} onClick={()=>setBarberAppointmentOpen(false)} aria-label="Fechar"><X size={18}/></button>
