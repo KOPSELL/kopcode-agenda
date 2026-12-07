@@ -1,0 +1,20 @@
+{
+  "name": "AgendaKopcode — Gestão de Barbearias",
+  "short_name": "AgendaKopcode",
+  "description": "Agenda, agendamentos e notificações da sua barbearia.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#11100f",
+  "theme_color": "#11100f",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
