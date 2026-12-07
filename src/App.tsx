@@ -92,6 +92,16 @@ function App() {
   const [whatsappLinkedMasked, setWhatsappLinkedMasked] = useState('')
   const [shop, setShop] = useState<Shop | null>(null)
   const [barberProfile, setBarberProfile] = useState<Barber | null>(null)
+  const [barberAppointmentOpen, setBarberAppointmentOpen] = useState(false)
+  const [barberAppointmentEditing, setBarberAppointmentEditing] = useState<Appointment | null>(null)
+  const [barberAppointmentBusy, setBarberAppointmentBusy] = useState(false)
+  const [barberAppointmentName, setBarberAppointmentName] = useState('')
+  const [barberAppointmentPhone, setBarberAppointmentPhone] = useState('')
+  const [barberAppointmentDate, setBarberAppointmentDate] = useState(today())
+  const [barberAppointmentTime, setBarberAppointmentTime] = useState('09:00')
+  const [barberAppointmentService, setBarberAppointmentService] = useState('')
+  const [barberAppointmentStatus, setBarberAppointmentStatus] = useState<'pending' | 'confirmed' | 'cancelled'>('confirmed')
+  const [barberAppointmentNotes, setBarberAppointmentNotes] = useState('')
   const [barberEmail, setBarberEmail] = useState('')
   const [barberPassword, setBarberPassword] = useState('')
   const [barberLoginLink, setBarberLoginLink] = useState('')
@@ -686,6 +696,68 @@ function App() {
     else await refreshDashboard()
   }
 
+  const openBarberAppointment = (appointment: Appointment | null = null) => {
+    if (!barberProfile) return
+    setBarberAppointmentEditing(appointment)
+    setBarberAppointmentName(appointment?.client_name || '')
+    setBarberAppointmentPhone(appointment?.client_phone || '')
+    setBarberAppointmentDate(appointment ? localDate(new Date(appointment.starts_at)) : today())
+    setBarberAppointmentTime(appointment ? formatTime(appointment.starts_at) : '09:00')
+    setBarberAppointmentService(appointment?.service_id || services.find(service => service.active)?.id || '')
+    setBarberAppointmentStatus(appointment?.status === 'pending' ? 'pending' : 'confirmed')
+    setBarberAppointmentNotes(appointment?.notes || '')
+    setError('')
+    setNotice('')
+    setBarberAppointmentOpen(true)
+  }
+
+  const saveBarberAppointment = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!barberProfile || !shop || barberAppointmentBusy) return
+    if (!barberAppointmentService || !/^\d{4}-\d{2}-\d{2}$/.test(barberAppointmentDate)
+      || !/^([01]\d|2[0-3]):[0-5]\d$/.test(barberAppointmentTime)) {
+      setError('Selecione serviço, data e horário válidos.')
+      return
+    }
+    const phone = barberAppointmentPhone.replace(/\D/g, '')
+    if (![10,11,12,13].includes(phone.length)) {
+      setError('Informe o WhatsApp do cliente com DDD.')
+      return
+    }
+    const dateTime = new Date(barberAppointmentDate+'T'+barberAppointmentTime+':00-03:00')
+    if (Number.isNaN(dateTime.getTime()) || dateTime.getTime() <= Date.now()) {
+      setError('Escolha uma data e horário futuros.')
+      return
+    }
+    setBarberAppointmentBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const { error: saveError } = await supabase.rpc('barber_save_appointment', {
+        p_appointment_id: barberAppointmentEditing?.id || null,
+        p_service_id: barberAppointmentService,
+        p_starts_at: dateTime.toISOString(),
+        p_client_name: barberAppointmentName.trim(),
+        p_client_phone: barberAppointmentPhone,
+        p_notes: barberAppointmentNotes.trim() || null,
+        p_status: barberAppointmentStatus,
+      })
+      if (saveError) throw saveError
+      setBarberAppointmentOpen(false)
+      setBarberAppointmentEditing(null)
+      await refreshDashboard()
+      setNotice(barberAppointmentStatus === 'cancelled' ? 'Agendamento cancelado.' :
+        barberAppointmentEditing ? 'Agendamento atualizado com sucesso.' : 'Novo agendamento criado com sucesso.')
+    } catch (error) {
+      const message = (error as {message?:string})?.message || ''
+      setError(/barber_save_appointment|schema cache|could not find the function/i.test(message)
+        ? 'A função de agendamentos do barbeiro ainda não foi instalada no Supabase. Execute a migração SQL desta atualização.'
+        : message || 'Não foi possível salvar. Verifique os dados e o horário.')
+    } finally {
+      setBarberAppointmentBusy(false)
+    }
+  }
+
   const updateAppointmentStatus = async (appointment: Appointment, status: Appointment['status']) => {
     setError('')
     if (appointment.status === 'completed' && status !== 'completed') {
@@ -1222,6 +1294,7 @@ function App() {
     return <main className="app-shell"><div className="dashboard-area" style={{ marginLeft: 0, width: '100%' }}>
       <header className="dashboard-header"><div><span className="eyebrow">ÁREA DO PROFISSIONAL</span><h1>{barberProfile.name}</h1><p>{shop.name}</p></div><div className="header-actions"><button className="btn btn-outline btn-sm" type="button" onClick={enablePushNotifications}><CheckCircle2 size={15} /> Ativar notificações</button><button className="btn btn-primary btn-sm btn-logout" type="button" onClick={handleSignOut}><LogOut size={15} /><span>Sair da conta</span></button></div></header>
       {error && <div className="alert alert-error dashboard-alert">{error}</div>}
+      {notice && <div className="alert alert-success dashboard-alert"><CheckCircle2 size={16}/>{notice}</div>}
       <section className="content-section"><div className="welcome-row"><div><h2>Seu painel de desempenho</h2><p>Você tem acesso somente aos seus atendimentos e à sua comissão.</p></div><span className="date-chip"><CalendarDays size={16} /> {new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full' }).format(new Date())}</span></div>
         <div className="metric-grid">
           <article className="metric-card"><div><span>Seus agendamentos</span><CalendarCheck size={18} /></div><strong>{appointments.filter(a => a.status !== 'cancelled').length}</strong><small>Histórico disponível no painel</small></article>
@@ -1229,12 +1302,31 @@ function App() {
           <article className="metric-card"><div><span>Faturamento dos seus serviços</span><Wallet size={18} /></div><strong>{money(barberRevenue)}</strong><small>Somente serviços concluídos</small></article>
           <article className="metric-card"><div><span>Sua comissão ({Number(barberProfile.commission_percent || 0)}%)</span><TrendingUp size={18} /></div><strong>{money(barberCommission)}</strong><small>Calculada sobre serviços concluídos</small></article>
         </div>
-        <section className="panel"><div className="panel-title"><div><h3>Seus agendamentos</h3><p>Somente horários atribuídos a você.</p></div><CalendarDays /></div><div className="manage-list">
-          {appointments.map(a => <div className="manage-row" key={a.id}><span className="manage-avatar"><CalendarCheck size={17} /></span><div className="manage-main"><strong>{a.client_name}</strong><small>{services.find(s => s.id === a.service_id)?.name || 'Serviço'} · {formatDate(a.starts_at)} às {formatTime(a.starts_at)}</small><small>{a.client_phone}</small></div><span className={'status-pill status-' + a.status}>{a.status==='completed'&&<CheckCircle2 size={13}/>}{({ pending: 'Pendente', confirmed: 'Confirmado', cancelled: 'Cancelado', completed: 'Concluído', no_show: 'Não compareceu' } as Record<string, string>)[a.status]}</span><strong>{money(Math.max(0, Number(a.price_at_booking ?? services.find(s => s.id === a.service_id)?.price ?? 0) - Number(a.discount_amount || 0)))}</strong></div>)}
+        <section className="panel"><div className="panel-title"><div><h3>Seus agendamentos</h3><p>Adicione clientes e ajuste os horários da sua própria agenda.</p></div><button type="button" className="btn btn-primary btn-sm" onClick={() => openBarberAppointment()}><Plus size={15}/> Novo agendamento</button></div><div className="manage-list">
+          {appointments.map(a => <div className="manage-row" key={a.id}><span className="manage-avatar"><CalendarCheck size={17} /></span><div className="manage-main"><strong>{a.client_name}</strong><small>{services.find(s => s.id === a.service_id)?.name || 'Serviço'} · {formatDate(a.starts_at)} às {formatTime(a.starts_at)}</small><small>{a.client_phone}</small></div><span className={'status-pill status-' + a.status}>{a.status==='completed'&&<CheckCircle2 size={13}/>}{({ pending: 'Pendente', confirmed: 'Confirmado', cancelled: 'Cancelado', completed: 'Concluído', no_show: 'Não compareceu' } as Record<string, string>)[a.status]}</span><strong>{money(Math.max(0, Number(a.price_at_booking ?? services.find(s => s.id === a.service_id)?.price ?? 0) - Number(a.discount_amount || 0)))}</strong>{(a.status==='pending'||a.status==='confirmed')&&<button type="button" className="btn btn-outline btn-sm" onClick={() => openBarberAppointment(a)}>Editar</button>}</div>)}
           {appointments.length === 0 && <div className="empty-state"><CalendarDays size={26} /><p>Você ainda não possui agendamentos.</p></div>}
         </div></section>
         <div className="privacy-banner"><ShieldCheck /><div><strong>Acesso individual protegido</strong><p>Seu login não permite consultar financeiro geral, outros profissionais ou dados de outra barbearia.</p></div></div>
-      </section>{upgradeOffer&&<div className="completion-modal-backdrop upgrade-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setUpgradeOffer(null)}}><section className="completion-modal upgrade-modal" role="dialog" aria-modal="true"><div className="panel-title"><div><span className="eyebrow">RECURSO DO PLANO</span><h2>Desbloqueie mais possibilidades</h2><p>{upgradeOffer.feature}</p></div><button className="icon-button" onClick={()=>setUpgradeOffer(null)} aria-label="Fechar"><X size={18}/></button></div><div className="upgrade-offer-copy"><strong>{upgradeOffer.requiredPlan==='premium'?'Intermediário':'Premium'}</strong><p>{upgradeOffer.detail}</p><p>{upgradeOffer.requiredPlan==='premium'?'O Intermediário amplia os limites e libera o controle financeiro completo.':'O Premium libera profissionais ilimitados.'}</p></div><div className="completion-actions"><button className="btn btn-outline" onClick={()=>setUpgradeOffer(null)}>Agora não</button><button className="btn btn-primary" onClick={()=>{setUpgradeOffer(null);setTab('plan')}}>Ver planos</button></div></section></div>}<footer className="dashboard-footer">© {new Date().getFullYear()} AgendaKopcode · Área do profissional.</footer>
+      </section>{barberAppointmentOpen && <div className="completion-modal-backdrop" role="presentation" onMouseDown={event => { if(event.target===event.currentTarget&&!barberAppointmentBusy)setBarberAppointmentOpen(false) }}>
+  <section className="completion-modal barber-appointment-modal" role="dialog" aria-modal="true" aria-labelledby="barber-appointment-title">
+    <div className="panel-title"><div><span className="eyebrow">MINHA AGENDA</span><h2 id="barber-appointment-title">{barberAppointmentEditing?'Editar agendamento':'Novo agendamento'}</h2><p>{barberProfile.name} · somente seus horários</p></div>
+      <button type="button" className="icon-button" disabled={barberAppointmentBusy} onClick={()=>setBarberAppointmentOpen(false)} aria-label="Fechar"><X size={18}/></button>
+    </div>
+    <form onSubmit={saveBarberAppointment} className="form-stack barber-appointment-form">
+      <label>Nome do cliente<input required minLength={2} maxLength={100} autoComplete="name" value={barberAppointmentName} onChange={event=>setBarberAppointmentName(event.target.value)} placeholder="Nome do cliente" /></label>
+      <label>WhatsApp com DDD<input required type="tel" inputMode="tel" value={barberAppointmentPhone} onChange={event=>setBarberAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999" /></label>
+      <label>Serviço<select required value={barberAppointmentService} onChange={event=>setBarberAppointmentService(event.target.value)}><option value="">Selecione um serviço</option>{services.filter(service=>service.active).map(service=><option key={service.id} value={service.id}>{service.name} · {service.duration_minutes} min · {money(service.price)}</option>)}</select></label>
+      <div className="barber-appointment-datetime">
+        <label>Data<input required type="date" min={today()} value={barberAppointmentDate} onChange={event=>setBarberAppointmentDate(event.target.value)} /></label>
+        <label>Horário<input required type="time" step="1800" value={barberAppointmentTime} onChange={event=>setBarberAppointmentTime(event.target.value)} /></label>
+      </div>
+      {barberAppointmentEditing&&<label>Situação<select value={barberAppointmentStatus} onChange={event=>setBarberAppointmentStatus(event.target.value as 'pending'|'confirmed'|'cancelled')}><option value="confirmed">Confirmado</option><option value="pending">Pendente</option><option value="cancelled">Cancelar agendamento</option></select></label>}
+      <label>Observações (opcional)<textarea rows={3} maxLength={500} value={barberAppointmentNotes} onChange={event=>setBarberAppointmentNotes(event.target.value)} placeholder="Preferências ou recados do cliente" /></label>
+      <p className="muted">Atendimento de segunda a sábado, das 08h às 21h. Horários ocupados não podem ser reservados novamente.</p>
+      <div className="completion-actions"><button type="button" className="btn btn-outline" disabled={barberAppointmentBusy} onClick={()=>setBarberAppointmentOpen(false)}>Voltar</button><button type="submit" className="btn btn-primary" disabled={barberAppointmentBusy||!services.some(service=>service.active)}>{barberAppointmentBusy?<LoaderCircle size={16} className="spin"/>:<CheckCircle2 size={16}/>} {barberAppointmentBusy?'Salvando...':barberAppointmentEditing?'Salvar alterações':'Criar agendamento'}</button></div>
+    </form>
+  </section>
+</div>}{upgradeOffer&&<div className="completion-modal-backdrop upgrade-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setUpgradeOffer(null)}}><section className="completion-modal upgrade-modal" role="dialog" aria-modal="true"><div className="panel-title"><div><span className="eyebrow">RECURSO DO PLANO</span><h2>Desbloqueie mais possibilidades</h2><p>{upgradeOffer.feature}</p></div><button className="icon-button" onClick={()=>setUpgradeOffer(null)} aria-label="Fechar"><X size={18}/></button></div><div className="upgrade-offer-copy"><strong>{upgradeOffer.requiredPlan==='premium'?'Intermediário':'Premium'}</strong><p>{upgradeOffer.detail}</p><p>{upgradeOffer.requiredPlan==='premium'?'O Intermediário amplia os limites e libera o controle financeiro completo.':'O Premium libera profissionais ilimitados.'}</p></div><div className="completion-actions"><button className="btn btn-outline" onClick={()=>setUpgradeOffer(null)}>Agora não</button><button className="btn btn-primary" onClick={()=>{setUpgradeOffer(null);setTab('plan')}}>Ver planos</button></div></section></div>}<footer className="dashboard-footer">© {new Date().getFullYear()} AgendaKopcode · Área do profissional.</footer>
     </div></main>
   }
 
