@@ -516,3 +516,67 @@
  .barber-appointment-datetime{grid-template-columns:minmax(0,1fr)}
  .barber-appointment-modal{max-height:94dvh}
 }
+
+/* Áreas independentes: IA WhatsApp e notificações push */
+.ai-guide-intro,.push-activation-heading,.push-guide-title{display:flex;align-items:flex-start;gap:15px}
+.ai-guide-intro{border-bottom:1px solid rgba(255,255,255,.07);padding-bottom:19px;margin-bottom:19px}
+.ai-guide-icon,.push-activation-icon{width:48px;height:48px;flex-shrink:0;display:grid;place-items:center;border-radius:15px;color:var(--gold);border:1px solid rgba(217,183,123,.24);background:rgba(217,183,123,.1)}
+.ai-guide-intro h3,.push-activation-heading h3,.push-guide-title h3{margin:0 0 6px;font-size:18px}
+.ai-guide-intro p,.push-activation-heading p,.push-guide-title p{font-size:13px;color:var(--muted);line-height:1.65;margin:0}
+.push-guide-section{display:grid;gap:17px}
+.push-activation-card,.push-tutorial-panel{padding:clamp(16px,3vw,27px)}
+.push-activation-card{display:grid;gap:18px}
+.push-status-line{display:flex;align-items:center;gap:10px;min-width:0;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.025);padding:13px 15px;font-size:13px}
+.push-status-dot{width:10px;height:10px;flex-shrink:0;border-radius:50%;background:#d9b77b;box-shadow:0 0 0 4px rgba(217,183,123,.12)}
+.push-status-dot.is-on{background:#81c99d;box-shadow:0 0 0 4px rgba(129,201,157,.14)}
+.push-status-dot.is-off{background:#f28a81;box-shadow:0 0 0 4px rgba(242,138,129,.14)}
+.push-activation-actions{display:flex;gap:10px;flex-wrap:wrap}
+.push-activation-actions .btn{min-height:45px}
+.push-feedback{padding:13px 15px;margin:0;border-radius:10px;border:1px solid rgba(217,183,123,.35);background:rgba(217,183,123,.07);color:var(--gold);font-size:12px;line-height:1.65}
+.push-important,.push-guide-note{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;margin:0;border:1px solid rgba(217,183,123,.28);background:rgba(217,183,123,.06);border-radius:11px;color:#e1cda8;font-size:12px;line-height:1.65}
+.push-important svg,.push-guide-note svg{flex-shrink:0;margin-top:2px}
+.push-tutorial-panel{display:grid;gap:20px}
+.push-guide-title{justify-content:space-between;align-items:center}
+.push-guide-title>svg{color:var(--gold);flex-shrink:0}
+.push-guide-title .eyebrow{display:block;margin-bottom:6px}
+.push-os-tabs,.barber-shortcut-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;border:1px solid var(--line);border-radius:14px;background:#171715;padding:5px}
+.push-os-tabs button,.barber-shortcut-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;border:1px solid transparent;border-radius:10px;padding:9px 12px;color:#a9a8a4;background:transparent;font-weight:700;font-size:13px}
+.push-os-tabs button.selected,.barber-shortcut-tabs button.active{border-color:rgba(217,183,123,.38);background:rgba(217,183,123,.12);color:var(--gold)}
+.barber-shortcut-tabs{margin:0 0 19px}
+.push-instructions{display:grid;gap:19px}
+.push-guide-steps{margin:0;padding:0;list-style:none;display:grid;gap:0}
+.push-guide-steps>li{display:grid;grid-template-columns:36px minmax(0,1fr);gap:13px;border-top:1px solid rgba(255,255,255,.075);padding:22px 0}
+.push-guide-steps>li:first-child{border-top:0;padding-top:3px}
+.push-step-number{display:grid;place-items:center;width:33px;height:33px;border-radius:50%;background:rgba(217,183,123,.12);border:1px solid rgba(217,183,123,.35);color:var(--gold);font-size:14px;font-weight:800}
+.push-guide-steps h4{font-size:15px;margin:3px 0 8px;line-height:1.4;color:#f0e9df}
+.push-guide-steps p{font-size:13px;color:#bdb8ad;line-height:1.75;margin:0}
+.push-guide-steps strong{color:#f0e3cf}
+.push-illustration{width:min(100%,370px);overflow:hidden;margin-top:15px;padding:15px;border-radius:18px;border:1px solid rgba(217,183,123,.22);background:linear-gradient(145deg,#262823,#131716);color:#f1eadd;box-shadow:0 12px 22px rgba(0,0,0,.13)}
+.push-illustration-safari{min-height:192px;display:grid;align-content:space-between;gap:14px}
+.push-ui-bar{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:800;color:#d8d6d1}
+.push-ui-address{text-align:center;font-size:11px;letter-spacing:.015em;padding:10px 7px;border-radius:11px;border:1px solid #3c443d;background:#111512;color:#c3d0c2}
+.push-ui-site{display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;gap:5px;color:#f2f0e9}
+.push-ui-site svg,.push-ui-site span{color:var(--gold)}
+.push-ui-bottom{display:flex;justify-content:center;align-items:center;gap:10px;background:rgba(217,183,123,.12);color:var(--gold);font-size:12px;font-weight:800;border-radius:10px;padding:11px}
+.push-menu-illustration{display:grid;gap:9px}
+.push-menu-illustration>div{display:flex;align-items:center;gap:10px;padding:10px 11px;border-radius:10px;font-size:12px;border:1px solid rgba(255,255,255,.055)}
+.push-menu-illustration>.push-menu-highlight{background:rgba(217,183,123,.14);border-color:rgba(217,183,123,.45);color:var(--gold);font-weight:800}
+.push-menu-highlight svg:last-child{margin-left:auto}
+.push-home-illustration{display:flex;align-items:center;gap:15px}
+.push-app-tile{width:63px;height:63px;border-radius:16px;background:linear-gradient(145deg,#24231e,#11100f);border:1px solid var(--gold);display:grid;place-items:center;color:var(--gold);flex-shrink:0;box-shadow:0 6px 16px rgba(0,0,0,.2)}
+.push-home-illustration>div:nth-child(2){min-width:0;flex:1;display:grid;gap:5px}
+.push-home-illustration strong{font-size:13px}
+.push-home-illustration small{font-size:11px;line-height:1.5;color:#aaa69e}
+.push-home-illustration>svg{color:#91cda0;flex-shrink:0}
+.push-permission-illustration{display:grid;justify-items:center;gap:13px;text-align:center}
+.push-permission-illustration>svg{color:var(--gold)}
+.push-permission-illustration strong{font-size:13px;line-height:1.5}
+.push-permission-illustration>div{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.push-permission-illustration>div>span,.push-permission-illustration>div>b{border-radius:8px;padding:10px 6px;font-size:12px;background:rgba(255,255,255,.07)}
+.push-permission-illustration>div>b{background:rgba(129,201,157,.14);color:#a5e7b5}
+.push-guide-official{display:inline-flex;align-items:center;gap:7px;justify-self:start;color:var(--gold);font-size:12px;font-weight:700}
+.push-final-help{display:flex;align-items:flex-start;gap:12px;padding:15px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid var(--line)}
+.push-final-help>svg{flex-shrink:0;color:var(--gold)}
+.push-final-help strong{font-size:13px}
+.push-final-help p{font-size:12px;line-height:1.7;margin:7px 0 0;color:var(--muted)}
+@media(max-width:540px){.push-os-tabs button,.barber-shortcut-tabs button{font-size:11px;gap:5px}.push-guide-steps>li{grid-template-columns:28px minmax(0,1fr);gap:10px}.push-step-number{width:27px;height:27px}.push-activation-actions{flex-direction:column}.push-activation-actions .btn{width:100%}}
