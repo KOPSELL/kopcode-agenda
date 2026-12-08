@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import {
   ArrowLeft, ArrowRight, Bell, CalendarCheck, Check, CheckCircle2,
-  ChevronRight, Clock3, Copy, ExternalLink, HelpCircle, LayoutDashboard,
+  ChevronDown, ChevronUp, Clock3, Copy, ExternalLink, HelpCircle, LayoutDashboard,
   Link2, MessageCircle, Package, Scissors, Settings, ShieldCheck, Sparkles,
-  Store, Users, Wallet, X
+  Store, Users, Wallet, X, MousePointerClick
 } from 'lucide-react'
 import './OnboardingAssistant.css'
 
@@ -131,6 +131,8 @@ export default function OnboardingAssistant({
   const [index, setIndex] = useState(0)
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
+  const [actionIndex, setActionIndex] = useState(0)
+  const [minimized, setMinimized] = useState(false)
   const previousOpenToken = useRef(reopenToken)
   const welcomeButtonRef = useRef<HTMLButtonElement>(null)
   const tourTitleRef = useRef<HTMLHeadingElement>(null)
@@ -138,19 +140,21 @@ export default function OnboardingAssistant({
   const step = guideSteps[index]
   const StepIcon = step.icon
 
-  const remember = (status: 'skipped' | 'in_progress' | 'completed', stepIndex: number) => {
+  const remember = (status: 'skipped' | 'in_progress' | 'completed', stepIndex: number, instructionIndex = 0) => {
     try {
-      window.localStorage.setItem(storageKey(shopId, userId), JSON.stringify({ status, step: stepIndex }))
+      window.localStorage.setItem(storageKey(shopId, userId), JSON.stringify({ status, step: stepIndex, instruction: instructionIndex }))
     } catch { /* Guia ainda funciona sem armazenamento local. */ }
   }
 
   useEffect(() => {
-    let saved: { status?: string, step?: number } | null = null
+    let saved: { status?: string, step?: number, instruction?: number } | null = null
     try {
       saved = JSON.parse(window.localStorage.getItem(storageKey(shopId, userId)) || 'null')
     } catch { /* Primeiro acesso no dispositivo. */ }
     const savedIndex = typeof saved?.step === 'number' ? Math.min(guideSteps.length - 1, Math.max(0, Math.floor(saved.step))) : 0
     setIndex(savedIndex)
+    setActionIndex(typeof saved?.instruction === 'number' ? Math.min(guideSteps[savedIndex].actions.length - 1, Math.max(0, Math.floor(saved.instruction))) : 0)
+    setMinimized(saved?.status === 'in_progress')
     setCopied(false)
     setCopyError(false)
     setPhase(saved?.status === 'in_progress' ? 'tour' : saved?.status === 'completed' || saved?.status === 'skipped' ? 'hidden' : 'welcome')
@@ -160,6 +164,8 @@ export default function OnboardingAssistant({
     if (previousOpenToken.current === reopenToken) return
     previousOpenToken.current = reopenToken
     setIndex(0)
+    setActionIndex(0)
+    setMinimized(false)
     setCopied(false)
     setCopyError(false)
     setPhase('welcome')
@@ -197,17 +203,19 @@ export default function OnboardingAssistant({
       if (phase === 'welcome') {
         remember('skipped', 0)
       } else {
-        remember('in_progress', index)
+        remember('in_progress', index, actionIndex)
       }
       setPhase('hidden')
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [phase, index, shopId, userId])
+  }, [phase, index, actionIndex, shopId, userId])
 
   const start = () => {
     remember('in_progress', 0)
     setIndex(0)
+    setActionIndex(0)
+    setMinimized(false)
     setCopied(false)
     setCopyError(false)
     setPhase('tour')
@@ -215,12 +223,12 @@ export default function OnboardingAssistant({
   }
 
   const skip = () => {
-    remember('skipped', index)
+    remember('skipped', index, actionIndex)
     setPhase('hidden')
   }
 
   const pause = () => {
-    remember('in_progress', index)
+    remember('in_progress', index, actionIndex)
     setPhase('hidden')
   }
 
@@ -228,6 +236,8 @@ export default function OnboardingAssistant({
     const safeIndex = Math.min(guideSteps.length - 1, Math.max(0, nextIndex))
     remember('in_progress', safeIndex)
     setIndex(safeIndex)
+    setActionIndex(0)
+    setMinimized(false)
     setCopied(false)
     setCopyError(false)
     onNavigate(guideSteps[safeIndex].tab)
@@ -237,6 +247,52 @@ export default function OnboardingAssistant({
     remember('completed', guideSteps.length - 1)
     setPhase('hidden')
     onNavigate('settings')
+  }
+
+  const changeInstruction = (next: number) => {
+    const safe = Math.min(step.actions.length - 1, Math.max(0, next))
+    setActionIndex(safe)
+    remember('in_progress', index, safe)
+  }
+
+  const goBack = () => {
+    if (actionIndex > 0) {
+      changeInstruction(actionIndex - 1)
+      return
+    }
+    if (index > 0) {
+      const previous = index - 1
+      const lastInstruction = guideSteps[previous].actions.length - 1
+      setIndex(previous)
+      setActionIndex(lastInstruction)
+      remember('in_progress', previous, lastInstruction)
+      onNavigate(guideSteps[previous].tab)
+    }
+  }
+
+  const goNext = () => {
+    if (actionIndex < step.actions.length - 1) {
+      changeInstruction(actionIndex + 1)
+    } else if (index === guideSteps.length - 1) {
+      finish()
+    } else {
+      moveTo(index + 1)
+    }
+  }
+
+  const showInPanel = () => {
+    // Libera a tela para a pessoa realmente testar a função enquanto aprende.
+    setMinimized(true)
+    onNavigate(step.tab)
+    window.setTimeout(() => {
+      const target = document.querySelector<HTMLElement>(
+        index === guideSteps.length - 1
+          ? '.dashboard-area .settings-share'
+          : '.dashboard-area .content-section .page-intro, .dashboard-area .content-section .welcome-row'
+      )
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      target?.classList.add('ak-guide-highlight')
+    }, 180)
   }
 
   const copyPublicLink = async () => {
@@ -254,7 +310,7 @@ export default function OnboardingAssistant({
 
   if (phase === 'welcome') return (
     <div className="ak-guide-welcome-overlay">
-      <section className="ak-guide-welcome" role="dialog" aria-modal="true" aria-labelledby="ak-guide-welcome-title" aria-describedby="ak-guide-welcome-description">
+      <section className="ak-guide-welcome" role="dialog" aria-modal="false" aria-labelledby="ak-guide-welcome-title" aria-describedby="ak-guide-welcome-description">
         <button className="ak-guide-close" type="button" onClick={skip} aria-label="Não preciso de tutorial"><X size={19} /></button>
         <div className="ak-guide-welcome-intro">
           <div className="ak-guide-sparks"><span className="ak-guide-brand-mark"><Scissors size={25} /></span><span className="ak-guide-robot"><Sparkles size={20} /></span></div>
@@ -285,32 +341,51 @@ export default function OnboardingAssistant({
     </div>
   )
 
+  if (minimized) return (
+    <aside className="ak-guide-mini" role="complementary" aria-label="Assistente Kopcode minimizado">
+      <div className="ak-guide-mini-symbol"><Sparkles size={19} /></div>
+      <div className="ak-guide-mini-description">
+        <span>GUIA • {index + 1}/{guideSteps.length} • INSTRUÇÃO {actionIndex + 1}/{step.actions.length}</span>
+        <strong>{step.title}</strong>
+      </div>
+      <button type="button" className="ak-guide-mini-open" onClick={() => setMinimized(false)}>Continuar <ChevronUp size={15} /></button>
+      <button type="button" className="ak-guide-mini-close" onClick={pause} aria-label="Pausar e fechar tutorial"><X size={17} /></button>
+    </aside>
+  )
+
   return (
     <aside className="ak-guide-tour" role="complementary" aria-label="Assistente Kopcode: guia do sistema">
       <div className="ak-guide-tour-accent" />
       <div className="ak-guide-tour-head">
         <div className="ak-guide-avatar"><Sparkles size={19}/></div>
-        <div><span>ASSISTENTE KOPCODE</span><strong>Vou te mostrar como funciona</strong></div>
+        <div><span>ASSISTENTE KOPCODE</span><strong>Aprenda praticando, passo a passo</strong></div>
+        <button type="button" className="ak-guide-tour-minimize" aria-label="Minimizar guia para usar o sistema" title="Minimizar" onClick={() => setMinimized(true)}><ChevronDown size={19}/></button>
         <button type="button" className="ak-guide-tour-close" aria-label="Pausar tutorial" title="Pausar tutorial" onClick={pause}><X size={19}/></button>
       </div>
-      <div className="ak-guide-progress-head"><span>Etapa {index + 1} de {guideSteps.length}</span><span>{Math.round((index + 1) / guideSteps.length * 100)}% do guia</span></div>
-      <div className="ak-guide-progress-bar" role="progressbar" aria-label="Progresso do tutorial" aria-valuenow={index + 1} aria-valuemin={0} aria-valuemax={guideSteps.length}><span style={{ width: ((index + 1) / guideSteps.length * 100) + '%' }} /></div>
+      <div className="ak-guide-progress-head"><span>Etapa {index + 1} de {guideSteps.length}</span><span>Instrução {actionIndex + 1} de {step.actions.length}</span></div>
+      <div className="ak-guide-progress-bar" role="progressbar" aria-label="Progresso do tutorial" aria-valuenow={index * 3 + actionIndex + 1} aria-valuemin={0} aria-valuemax={guideSteps.reduce((total, guideStep) => total + guideStep.actions.length, 0)}><span style={{ width: ((index + (actionIndex + 1) / step.actions.length) / guideSteps.length * 100) + '%' }} /></div>
       <div className="ak-guide-tour-body">
         <div className="ak-guide-step-type"><span className="ak-guide-step-icon"><StepIcon size={22}/></span><div><small>{step.eyebrow}</small><span><Store size={12}/> {step.tab === 'overview' ? 'Visão geral' : step.tab === 'settings' && index === guideSteps.length - 1 ? 'Link de agendamento' : 'Painel da barbearia'}</span></div></div>
         <h2 id="ak-guide-step-title" ref={tourTitleRef} tabIndex={-1}>{step.title}</h2>
         <p className="ak-guide-step-description">{step.description}</p>
-        <ol className="ak-guide-actions">{step.actions.map((action, actionIndex) => <li key={actionIndex}><span>{actionIndex + 1}</span><p>{action}</p></li>)}</ol>
+        <div className="ak-guide-lesson" aria-live="polite" aria-atomic="true">
+          <div className="ak-guide-lesson-label"><span>FAÇA AGORA</span><span>{actionIndex + 1} / {step.actions.length}</span></div>
+          <p><span className="ak-guide-lesson-number">{actionIndex + 1}</span>{step.actions[actionIndex]}</p>
+        </div>
+        <div className="ak-guide-lesson-dots" role="group" aria-label="Instruções desta etapa">
+          {step.actions.map((_, i) => <button key={i} type="button" aria-label={'Ver instrução ' + (i + 1)} aria-current={i === actionIndex ? 'step' : undefined} className={i === actionIndex ? 'active' : ''} onClick={() => changeInstruction(i)} />)}
+        </div>
+        <button type="button" className="ak-guide-show-panel" onClick={showInPanel}><MousePointerClick size={16}/> Ver no sistema <span>Minimiza o guia</span><ArrowRight size={15}/></button>
         {index === guideSteps.length - 1 && <div className="ak-guide-public-link"><label htmlFor="ak-guide-public-input">LINK DA SUA BARBEARIA</label><div><input id="ak-guide-public-input" value={publicLink} readOnly onFocus={event => event.currentTarget.select()} /><button type="button" onClick={() => void copyPublicLink()} title="Copiar link">{copied ? <Check size={17}/> : <Copy size={17}/>}</button></div><div className="ak-guide-public-actions"><button type="button" onClick={() => void copyPublicLink()}>{copied ? 'Link copiado!' : 'Copiar link'} <Copy size={14}/></button><a href={publicLink} target="_blank" rel="noopener noreferrer">Ver página <ExternalLink size={14}/></a><a href={'https://wa.me/?text=' + encodeURIComponent('Agende seu horário na ' + shopName + ': ' + publicLink)} target="_blank" rel="noopener noreferrer">WhatsApp <MessageCircle size={14}/></a></div>{copyError && <small>Não foi possível copiar automaticamente. Selecione o endereço acima e copie.</small>}</div>}
-        <div className="ak-guide-hint"><HelpCircle size={16}/><p>{step.hint}</p></div>
-        {index !== guideSteps.length - 1 && <div className="ak-guide-current"><span className="ak-guide-current-dot" /><span>Mostrando esta área no painel</span><ChevronRight size={16}/></div>}
+        <details className="ak-guide-tip"><summary><HelpCircle size={15}/> Uma dica para você <ChevronDown size={15}/></summary><p>{step.hint}</p></details>
       </div>
       <div className="ak-guide-footer">
         <div className="ak-guide-footer-buttons">
-          <button className="ak-guide-back" type="button" disabled={index === 0} onClick={() => moveTo(index - 1)}><ArrowLeft size={17}/> Voltar</button>
-          <button className="ak-guide-next" type="button" onClick={() => index === guideSteps.length - 1 ? finish() : moveTo(index + 1)}>{index === guideSteps.length - 1 ? 'Concluir tutorial' : 'Próxima etapa'} {index === guideSteps.length - 1 ? <CheckCircle2 size={17}/> : <ArrowRight size={17}/>}</button>
+          <button className="ak-guide-back" type="button" disabled={index === 0 && actionIndex === 0} onClick={goBack}><ArrowLeft size={17}/> Voltar</button>
+          <button className="ak-guide-next" type="button" onClick={goNext}>{index === guideSteps.length - 1 && actionIndex === step.actions.length - 1 ? 'Concluir' : actionIndex === step.actions.length - 1 ? 'Próxima área' : 'Próxima dica'} {index === guideSteps.length - 1 && actionIndex === step.actions.length - 1 ? <CheckCircle2 size={17}/> : <ArrowRight size={17}/>}</button>
         </div>
-        <button className="ak-guide-skip" type="button" onClick={skip}>Não preciso de tutorial</button>
-        <span className="ak-guide-footer-meta"><Clock3 size={12}/> Você pode reabrir em “Assistente Kopcode” no menu</span>
+        <button className="ak-guide-skip" type="button" onClick={skip}>Encerrar tutorial</button>
+        <span className="ak-guide-footer-meta"><Clock3 size={12}/> Pode minimizar e continuar aprendendo enquanto usa a página.</span>
       </div>
     </aside>
   )
