@@ -309,6 +309,14 @@ function App() {
 
   const handleSignOut = async () => {
     setBusy(true)
+    // Remove a identidade do OneSignal antes de mudar a conta neste aparelho.
+    // Evita que o iPhone do barbeiro continue identificado como proprietário.
+    if ((window as any).__agendaPushInitialized) {
+      const deferred = ((window as any).OneSignalDeferred = (window as any).OneSignalDeferred || [])
+      deferred.push(async (OneSignal: any) => {
+        try { await OneSignal.logout() } catch (error) { console.warn('Falha ao desvincular OneSignal no logout.',error) }
+      })
+    }
     const { error: signOutError } = await supabase.auth.signOut()
     if (signOutError) {
       setError(friendlyError(signOutError, 'Não foi possível sair da conta. Tente novamente.'))
@@ -337,7 +345,16 @@ function App() {
     const deferred = ((window as any).OneSignalDeferred = (window as any).OneSignalDeferred || [])
     deferred.push(async (OneSignal: any) => {
       try {
-        setNotificationSubscribed(Boolean(OneSignal.User?.PushSubscription?.optedIn))
+        const subscribed = Boolean(OneSignal.User?.PushSubscription?.optedIn)
+        const correctAccount = OneSignal.User?.externalId === session?.user?.id
+        setNotificationSubscribed(subscribed && correctAccount)
+        if (subscribed && !correctAccount && session?.user?.id) {
+          await OneSignal.login(session.user.id)
+          if (shop?.id) await OneSignal.User.addTag('barbershop_id',shop.id)
+          const synced = OneSignal.User?.externalId === session.user.id
+          setNotificationSubscribed(subscribed && synced)
+          if (!synced) setNotificationMessage('As notificações estão permitidas, mas este aparelho ainda não está vinculado à sua conta. Feche e abra o aplicativo e verifique novamente.')
+        }
       } catch { setNotificationSubscribed(false) }
     })
   }
@@ -378,17 +395,25 @@ function App() {
     const deferred = ((window as any).OneSignalDeferred = (window as any).OneSignalDeferred || [])
     deferred.push(async (OneSignal: any) => {
       try {
+        // A permissão do navegador sozinha não identifica o barbeiro: vincule primeiro
+        // esta inscrição ao usuário Supabase autenticado, inclusive em celulares compartilhados.
+        await OneSignal.login(session.user.id)
+        if (shop?.id) await OneSignal.User.addTag('barbershop_id',shop.id)
         await OneSignal.Notifications.requestPermission()
         if (Notification.permission === 'granted' && !OneSignal.User?.PushSubscription?.optedIn)
           await OneSignal.User.PushSubscription.optIn()
         const optedIn = Boolean(OneSignal.User?.PushSubscription?.optedIn)
-        setNotificationSubscribed(optedIn)
+        const correctAccount = OneSignal.User?.externalId === session.user.id
+        const linked = optedIn && correctAccount
+        setNotificationSubscribed(linked)
         setNotificationPermission(Notification.permission)
-        setNotificationMessage(optedIn
-          ? 'Notificações ativadas neste aparelho! Você receberá os avisos enviados para sua conta.'
-          : Notification.permission === 'granted'
-            ? 'O aparelho autorizou as notificações, mas a inscrição ainda não foi concluída. Atualize a página e tente novamente.'
-            : 'Permissão não concedida. Confira o tutorial abaixo e tente novamente.')
+        setNotificationMessage(linked
+          ? 'Notificações ativadas e vinculadas a esta conta! Novos agendamentos deste profissional serão enviados para este aparelho.'
+          : optedIn && !correctAccount
+            ? 'O aparelho aceitou notificações, mas não foi possível confirmar o vínculo com seu usuário. Feche e abra o aplicativo e toque em Verificar status.'
+            : Notification.permission === 'granted'
+              ? 'O aparelho autorizou notificações, mas a inscrição ainda não foi concluída. Atualize a página e tente novamente.'
+              : 'Permissão não concedida. Confira o tutorial abaixo e tente novamente.')
       } catch (error) {
         console.warn('Falha ao ativar notificações',error)
         setNotificationMessage('Não foi possível concluir a ativação. Verifique a conexão e siga o passo a passo abaixo.')
