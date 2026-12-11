@@ -15,8 +15,10 @@ export default function RecoverPassword(){
 
   useEffect(()=>{
     let live=true
-    const tokenHash = new URLSearchParams(window.location.search).get('token_hash')
-    const isRecoveryLink = new URLSearchParams(window.location.search).get('type') === 'recovery'
+    const query = new URLSearchParams(window.location.search)
+    const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+    const tokenHash = fragment.get('token_hash') || query.get('token_hash')
+    const isRecoveryLink = (fragment.get('type') || query.get('type')) === 'recovery'
     if(tokenHash || isRecoveryLink){
       // Do not trust any pre-existing session when redeeming an external recovery link.
       if(!tokenHash || !isRecoveryLink){
