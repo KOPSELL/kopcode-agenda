@@ -619,3 +619,24 @@
 .appointment-sheet-table select:disabled{opacity:.7}.appointment-sheet-note{font-size:12px;margin-top:12px}
 @media(max-width:920px){.appointment-sheet-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.appointment-sheet-filters{grid-template-columns:minmax(0,1fr)}.appointment-sheet-heading,.appointment-sheet-actions{width:100%}.appointment-sheet-actions .btn{flex:1;justify-content:center}.appointment-sheet-summary span{flex:1 1 110px}.appointment-sheet-scroll{margin-inline:-8px;max-width:calc(100% + 16px)}}
+
+/* Assinaturas opcionais de cortes */
+.cut-plans-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:18px 0}
+.cut-public-panel{margin:22px 0}.cut-public-panel .panel-title{display:flex;gap:12px;justify-content:space-between;align-items:flex-start}
+.cut-public-panel>label{display:grid;gap:7px;margin:14px 0}.cut-public-panel select{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:#191916;color:var(--text);padding:10px}
+.cut-plan-card{border:1px solid var(--line);border-radius:14px;padding:16px;background:#191917;display:flex;flex-direction:column;gap:12px;min-width:0}
+.cut-plan-card>b{font-size:22px;color:var(--text)}.cut-plan-card>b small{font-size:11px;color:var(--muted);font-weight:400}
+.cut-plan-card>span,.cut-plan-card>p{font-size:13px;color:var(--muted);margin:0}.cut-plan-card .btn{margin-top:auto}
+.cut-memberships-self{padding-top:14px;margin-top:18px;border-top:1px solid var(--line)}
+.cut-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px}.cut-title-row h3{margin:0}
+.cut-member-row{margin-top:10px;padding:13px;border:1px solid var(--line);border-radius:10px}
+.cut-member-row>div,.cut-staff-card>div:first-child{display:flex;flex-direction:column;gap:5px;min-width:0}
+.cut-member-row small,.cut-staff-card small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.cut-staff-list{display:grid;gap:10px;margin-top:14px}
+.cut-staff-card{display:flex;align-items:center;justify-content:space-between;gap:15px;background:#191916;border:1px solid var(--line);border-radius:12px;padding:15px;min-width:0}
+.cut-staff-card p{margin:6px 0;color:var(--muted);font-size:13px}
+.cut-staff-actions{display:flex;gap:8px;flex-wrap:wrap}
+.cut-staff-card .btn{white-space:normal;text-align:center}
+.cut-plan-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cut-staff-message{border:1px solid var(--line);border-radius:9px;padding:12px;color:var(--text)}
+@media(max-width:680px){.cut-staff-card{align-items:stretch;flex-direction:column}.cut-staff-actions .btn{width:100%}.cut-plan-form-grid{grid-template-columns:1fr}.cut-plans-grid{grid-template-columns:1fr}}
