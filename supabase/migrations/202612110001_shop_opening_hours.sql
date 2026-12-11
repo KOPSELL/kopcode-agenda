@@ -72,7 +72,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_shop public.barbershops%rowtype;
   v_service public.services%rowtype;
@@ -139,7 +139,7 @@ exception
   when exclusion_violation then
     raise exception 'Esse horário acabou de ser reservado. Escolha outro horário.';
 end;
-$;
+$$;
 create or replace function public.barber_save_appointment(
   p_service_id uuid,
   p_starts_at timestamptz,
