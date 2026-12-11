@@ -51,3 +51,17 @@
 .sa-recovery-links a{display:inline-flex;align-items:center;justify-content:center;padding:10px 15px;border-radius:8px;background:#23844b;color:white;text-decoration:none;font-weight:600}
 .sa-recovery-error{color:#ffaaaa;overflow-wrap:anywhere}
 @media(max-width:600px){.sa-share-recovery>button,.sa-recovery-links>button,.sa-recovery-links>a{width:100%}.sa-recovery-links{display:grid;grid-template-columns:1fr}}
+
+/* Publicação de vídeo pelo administrador */
+.sa-tutorial-upload{display:grid;gap:16px;max-width:800px}
+.sa-tutorial-upload h3{margin:0 0 8px}.sa-tutorial-upload p{font-size:14px;line-height:1.55}
+.sa-tutorial-upload-fields{display:flex;align-items:end;flex-wrap:wrap;gap:12px;padding:16px;border:1px solid rgba(140,140,140,.3);border-radius:12px}
+.sa-tutorial-upload-fields label{display:flex;flex-direction:column;gap:10px;flex:1;min-width:190px;font-size:13px}
+.sa-tutorial-upload-fields input[type=file]{box-sizing:border-box;width:100%;max-width:100%}
+.sa-tutorial-upload-fields button{min-height:42px}
+.sa-tutorial-file{font-size:12px!important;opacity:.85}
+.sa-tutorial-success{color:#8de5a9}.sa-tutorial-preview{display:grid;justify-items:start;gap:12px}
+.sa-tutorial-preview video{width:min(100%,260px);max-height:430px;background:#080808;border-radius:14px}
+.sa-tutorial-preview a{color:inherit;text-decoration:underline}
+.sa-tutorial-empty{opacity:.7}
+@media(max-width:600px){.sa-tutorial-upload-fields{padding:12px;display:grid}.sa-tutorial-upload-fields button{width:100%}}
