@@ -191,8 +191,7 @@ begin
   if length(v_name)<2 or length(v_name)>100 then
     raise exception 'Informe o nome do cliente (2 a 100 caracteres).';
   end if;
-  if v_phone !~ '^[1-9][0-9]{9,10}
- then
+  if v_phone !~ '^[1-9][0-9]{9,10}$' then
     raise exception 'Informe o WhatsApp do cliente com DDD (10 ou 11 dígitos).';
   end if;
   if length(coalesce(p_notes,'')) > 500 then
