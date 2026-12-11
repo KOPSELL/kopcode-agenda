@@ -56,7 +56,7 @@ begin
  if not public.cut_subscription_staff_shop(p_shop) then raise exception 'Acesso negado' using errcode='42501'; end if;
  return jsonb_build_object(
   'plans',(select coalesce(jsonb_agg(to_jsonb(p) order by p.created_at desc),'[]'::jsonb) from public.cut_subscription_plans p where p.barbershop_id=p_shop),
-  'subscriptions',(select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'plan_id',s.plan_id,'plan_name',p.name,'client_name',s.client_name,'client_phone',s.client_phone,'payment_method',s.payment_method,'status',case when s.status='active' and s.ends_at<=now() then 'expired' else s.status end,'price_paid',s.price_paid,'cuts_limit',s.cuts_limit,'requested_at',s.requested_at,'activated_at',s.activated_at,'ends_at',s.ends_at,'used',(select count(*) from public.appointments a where a.cut_subscription_id=s.id and a.status not in ('cancelled','no_show')))) order by s.requested_at desc),'[]'::jsonb)
+  'subscriptions',(select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'plan_id',s.plan_id,'plan_name',p.name,'client_name',s.client_name,'client_phone',s.client_phone,'payment_method',s.payment_method,'status',case when s.status='active' and s.ends_at<=now() then 'expired' else s.status end,'price_paid',s.price_paid,'cuts_limit',s.cuts_limit,'requested_at',s.requested_at,'activated_at',s.activated_at,'ends_at',s.ends_at,'used',(select count(*) from public.appointments a where a.cut_subscription_id=s.id and a.status not in ('cancelled','no_show'))) order by s.requested_at desc),'[]'::jsonb)
    from public.cut_subscriptions s join public.cut_subscription_plans p on p.id=s.plan_id where s.barbershop_id=p_shop)
  );
 end;
