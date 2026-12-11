@@ -121,6 +121,8 @@ function App() {
   const [adminAppointmentOpen, setAdminAppointmentOpen] = useState(false)
   const [adminAppointmentBusy, setAdminAppointmentBusy] = useState(false)
   const [adminAppointmentBarber, setAdminAppointmentBarber] = useState('')
+  const [adminCutMembership,setAdminCutMembership] = useState('')
+  const [barberCutMembership,setBarberCutMembership] = useState('')
   const [adminAppointmentService, setAdminAppointmentService] = useState('')
   const [adminAppointmentName, setAdminAppointmentName] = useState('')
   const [adminAppointmentPhone, setAdminAppointmentPhone] = useState('')
@@ -887,6 +889,7 @@ function App() {
   const openAdminAppointment = () => {
     const activeBarbers = barbers.filter(barber => barber.active)
     const activeServices = services.filter(service => service.active)
+    setAdminCutMembership('')
     setAdminAppointmentBarber(activeBarbers[0]?.id || '')
     setAdminAppointmentService(activeServices[0]?.id || '')
     setAdminSelectedCustomer('')
@@ -930,14 +933,16 @@ function App() {
     setAdminAppointmentBusy(true)
     setAdminAppointmentError('')
     try {
-      const { error: rpcError } = await supabase.rpc('owner_create_appointment', {
-        p_barber_id: adminAppointmentBarber,
-        p_service_id: adminAppointmentService,
-        p_starts_at: start.toISOString(),
-        p_client_name: adminAppointmentName.trim(),
-        p_client_phone: adminAppointmentPhone.replace(/\D/g,''),
-        p_notes: adminAppointmentNotes.trim() || null
-      })
+      const { error: rpcError } = adminCutMembership
+        ? await supabase.rpc('cut_subscription_staff_book',{p_subscription:adminCutMembership,p_barber:adminAppointmentBarber,p_starts_at:start.toISOString(),p_notes:adminAppointmentNotes.trim()||null})
+        : await supabase.rpc('owner_create_appointment', {
+          p_barber_id: adminAppointmentBarber,
+          p_service_id: adminAppointmentService,
+          p_starts_at: start.toISOString(),
+          p_client_name: adminAppointmentName.trim(),
+          p_client_phone: adminAppointmentPhone.replace(/\D/g,''),
+          p_notes: adminAppointmentNotes.trim() || null
+        })
       if (rpcError) throw rpcError
       setAdminAppointmentOpen(false)
       setAppointmentDate(adminAppointmentDate)
@@ -953,6 +958,7 @@ function App() {
   const openBarberAppointment = (appointment: Appointment | null = null) => {
     if (!barberProfile) return
     setBarberSelectedCustomer('')
+    setBarberCutMembership('')
     setBarberAppointmentEditing(appointment)
     setBarberAppointmentName(appointment?.client_name || '')
     setBarberAppointmentPhone(appointment?.client_phone || '')
@@ -990,15 +996,17 @@ function App() {
     setError('')
     setNotice('')
     try {
-      const { error: saveError } = await supabase.rpc('barber_save_appointment', {
-        p_appointment_id: barberAppointmentEditing?.id || null,
-        p_service_id: barberAppointmentService,
-        p_starts_at: dateTime.toISOString(),
-        p_client_name: barberAppointmentName.trim(),
-        p_client_phone: barberAppointmentPhone,
-        p_notes: barberAppointmentNotes.trim() || null,
-        p_status: barberAppointmentStatus,
-      })
+      const { error: saveError } = barberCutMembership && !barberAppointmentEditing
+        ? await supabase.rpc('cut_subscription_staff_book',{p_subscription:barberCutMembership,p_barber:barberProfile.id,p_starts_at:dateTime.toISOString(),p_notes:barberAppointmentNotes.trim()||null})
+        : await supabase.rpc('barber_save_appointment', {
+          p_appointment_id: barberAppointmentEditing?.id || null,
+          p_service_id: barberAppointmentService,
+          p_starts_at: dateTime.toISOString(),
+          p_client_name: barberAppointmentName.trim(),
+          p_client_phone: barberAppointmentPhone,
+          p_notes: barberAppointmentNotes.trim() || null,
+          p_status: barberAppointmentStatus,
+        })
       if (saveError) throw saveError
       setBarberAppointmentOpen(false)
       setBarberAppointmentEditing(null)
@@ -1714,6 +1722,7 @@ function App() {
       <button type="button" className="icon-button" disabled={barberAppointmentBusy} onClick={()=>setBarberAppointmentOpen(false)} aria-label="Fechar"><X size={18}/></button>
     </div>
     <form onSubmit={saveBarberAppointment} className="form-stack barber-appointment-form">
+      {!barberAppointmentEditing&&cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).length>0&&<label>Usar assinatura ativa (opcional)<select value={barberCutMembership} onChange={e=>{const id=e.target.value;setBarberCutMembership(id);const member=cutMembers.find(m=>m.id===id);if(member){setBarberAppointmentName(member.client_name);setBarberAppointmentPhone(member.client_phone);setBarberAppointmentService(cutPlans.find(p=>p.id===member.plan_id)?.eligible_service_id||'')}}}><option value="">Atendimento avulso</option>{cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).map(m=><option key={m.id} value={m.id}>{m.client_name} · {m.plan_name} · {m.cuts_limit-m.used} corte(s) restante(s)</option>)}</select><small>Para o assinante, o valor do corte já está incluído na mensalidade.</small></label>}
       <label>Cliente já cadastrado (opcional)<select value={barberSelectedCustomer} onChange={event=>{const id=event.target.value;setBarberSelectedCustomer(id);const customer=bookingCustomers.find(item=>item.id===id);if(customer){setBarberAppointmentName(customer.full_name);setBarberAppointmentPhone(customer.phone || '')}}}><option value="">Novo cliente / digitar nome</option>{bookingCustomers.map(customer=><option key={customer.id} value={customer.id}>{customer.full_name}{customer.phone?' · '+customer.phone:''}</option>)}</select><small>Ao selecionar, os dados do cliente são preenchidos automaticamente.</small></label>
       <label>Nome do cliente<input required minLength={2} maxLength={100} autoComplete="name" value={barberAppointmentName} onChange={event=>setBarberAppointmentName(event.target.value)} placeholder="Nome do cliente" /></label>
       <label>WhatsApp com DDD (opcional)<input type="tel" inputMode="tel" value={barberAppointmentPhone} onChange={event=>setBarberAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999" /></label>
@@ -1776,6 +1785,7 @@ function App() {
         <div className="panel-title"><div><span className="eyebrow">ATENDIMENTO PRESENCIAL</span><h2 id="admin-appointment-title">Novo agendamento</h2><p>Cadastre um cliente que chegou ou solicitou um horário pessoalmente.</p></div><button type="button" className="icon-button" disabled={adminAppointmentBusy} aria-label="Fechar" onClick={()=>setAdminAppointmentOpen(false)}><X size={18}/></button></div>
         <form className="form-stack barber-appointment-form" onSubmit={saveAdminAppointment}>
           {adminAppointmentError&&<div className="alert alert-error" role="alert">{adminAppointmentError}</div>}
+          {cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).length>0&&<label>Usar assinatura ativa (opcional)<select value={adminCutMembership} onChange={e=>{const id=e.target.value;setAdminCutMembership(id);const member=cutMembers.find(m=>m.id===id);if(member){setAdminAppointmentName(member.client_name);setAdminAppointmentPhone(member.client_phone);setAdminAppointmentService(cutPlans.find(p=>p.id===member.plan_id)?.eligible_service_id||'')}}}><option value="">Atendimento avulso</option>{cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).map(m=><option key={m.id} value={m.id}>{m.client_name} · {m.plan_name} · {m.cuts_limit-m.used} corte(s) restante(s)</option>)}</select><small>Os cortes da assinatura não geram nova cobrança. O sistema desconta uma vaga do plano.</small></label>}
           <label>Cliente já cadastrado (opcional)<select value={adminSelectedCustomer} onChange={event=>{const id=event.target.value;setAdminSelectedCustomer(id);const customer=bookingCustomers.find(item=>item.id===id);if(customer){setAdminAppointmentName(customer.full_name);setAdminAppointmentPhone(customer.phone || '')}}}><option value="">Novo cliente / digitar nome</option>{bookingCustomers.map(customer=><option key={customer.id} value={customer.id}>{customer.full_name}{customer.phone?' · '+customer.phone:''}</option>)}</select><small>Selecione um cliente para preencher automaticamente o nome e o telefone.</small></label>
           <label>Nome do cliente<input required minLength={2} maxLength={100} autoComplete="name" value={adminAppointmentName} onChange={event=>setAdminAppointmentName(event.target.value)} placeholder="Nome do cliente"/></label>
           <label>WhatsApp com DDD (opcional)<input type="tel" inputMode="tel" value={adminAppointmentPhone} onChange={event=>setAdminAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999"/></label>
