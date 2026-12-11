@@ -72,7 +72,7 @@ Deno.serve(async (req) => {
 
     const [{ data: service }, { data: barber }] = await Promise.all([
       supabase.from("services").select("name").eq("id", appointment.service_id).eq("barbershop_id", shop.id).maybeSingle(),
-      supabase.from("barbers").select("name,user_id,notifications_enabled").eq("id", appointment.barber_id).eq("barbershop_id", shop.id).maybeSingle(),
+      supabase.from("barbers").select("name,user_id,active,notifications_enabled").eq("id", appointment.barber_id).eq("barbershop_id", shop.id).maybeSingle(),
     ]);
 
     const date = new Intl.DateTimeFormat("pt-BR", {
@@ -80,7 +80,7 @@ Deno.serve(async (req) => {
     }).format(new Date(appointment.starts_at));
 
     const recipients = [shop.owner_id];
-    if (barber?.user_id && barber.notifications_enabled !== false) recipients.push(barber.user_id);
+    if (barber?.active && barber.user_id && barber.notifications_enabled !== false) recipients.push(barber.user_id);
 
     const response = await fetch("https://api.onesignal.com/notifications", {
       method: "POST",
@@ -110,7 +110,7 @@ Deno.serve(async (req) => {
       });
     }
 
-    return new Response(JSON.stringify({ success: true, onesignal: result }), {
+    return new Response(JSON.stringify({ success: true, recipients_count: [...new Set(recipients)].length, onesignal: result }), {
       status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (error) {
