@@ -10,7 +10,26 @@ import {
 import { supabase } from './lib/supabase'
 import OnboardingAssistant from './OnboardingAssistant'
 
-type Shop = { id: string; name: string; slug: string; phone?: string | null; timezone?: string; description?: string | null; address?: string | null; logo_url?: string | null; cover_url?: string | null; theme_color?: string | null }
+type OpeningDay = { enabled: boolean; start: string; end: string }
+type OpeningHours = Record<string, OpeningDay>
+const weekDays = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado']
+const defaultOpeningHours = (): OpeningHours => Object.fromEntries(weekDays.map((_, day) => [String(day), { enabled: day !== 0, start: '08:00', end: '21:00' }]))
+const normalizedOpeningHours = (input: unknown): OpeningHours => {
+  const data = input && typeof input === 'object' ? input as Record<string, Partial<OpeningDay>> : {}
+  return Object.fromEntries(weekDays.map((_, day) => {
+    const item = data[String(day)]
+    return [String(day), { enabled: typeof item?.enabled === 'boolean' ? item.enabled : day !== 0, start: item?.start || '08:00', end: item?.end || '21:00' }]
+  }))
+}
+const isWithinOpeningHours = (hours: OpeningHours, date: string, time: string, duration: number) => {
+  const day = new Date(date + 'T12:00:00-03:00').getDay()
+  const config = hours[String(day)]
+  if (!config?.enabled) return false
+  const toMinutes = (value: string) => { const [h,m] = value.split(':').map(Number); return h * 60 + m }
+  const start = toMinutes(time)
+  return start >= toMinutes(config.start) && start + duration <= toMinutes(config.end)
+}
+type Shop = { opening_hours?: OpeningHours; id: string; name: string; slug: string; phone?: string | null; timezone?: string; description?: string | null; address?: string | null; logo_url?: string | null; cover_url?: string | null; theme_color?: string | null }
 type Barber = { id: string; name: string; active: boolean; photo_url?: string | null; commission_percent?: number; user_id?: string | null; notifications_enabled?: boolean }
 type Service = { id: string; name: string; description?: string | null; price: number; duration_minutes: number; active: boolean; photo_url?: string | null }
 type Appointment = {
@@ -117,6 +136,8 @@ function App() {
   const [shopLogoUrlInput, setShopLogoUrlInput] = useState('')
   const [shopCoverUrlInput, setShopCoverUrlInput] = useState('')
   const [shopThemeInput, setShopThemeInput] = useState('#d9b77b')
+  const [shopHoursInput, setShopHoursInput] = useState<OpeningHours>(defaultOpeningHours)
+  const [publicHours, setPublicHours] = useState<OpeningHours>(defaultOpeningHours)
   const [barbers, setBarbers] = useState<Barber[]>([])
   const [services, setServices] = useState<Service[]>([])
   const [appointments, setAppointments] = useState<Appointment[]>([])
@@ -358,6 +379,9 @@ function App() {
     else if (!data) setError('Esta barbearia não foi encontrada ou está temporariamente indisponível.')
     else {
       setPublicShop(data as PublicShop)
+      const { data: hoursData, error: hoursError } = await supabase.rpc('get_public_opening_hours', { p_slug: slug })
+      if (hoursError) console.warn('Não foi possível carregar horários de atendimento:', hoursError)
+      setPublicHours(normalizedOpeningHours(hoursData))
       const { data: catalog } = await supabase.rpc('get_public_products', { p_slug: slug })
       setPublicProducts((catalog || []) as PublicProduct[])
       if (data.services?.length) setPublicService(data.services[0].id)
@@ -370,7 +394,7 @@ function App() {
     setBusy(true)
     setError('')
     const { data: owned, error: ownedError } = await supabase
-      .from('barbershops').select('id,name,slug,phone,timezone,description,address,logo_url,cover_url,theme_color').eq('owner_id', userId).order('created_at', { ascending: false }).limit(1).maybeSingle()
+      .from('barbershops').select('id,name,slug,phone,timezone,description,address,logo_url,cover_url,theme_color,opening_hours').eq('owner_id', userId).order('created_at', { ascending: false }).limit(1).maybeSingle()
     if (ownedError) {
       setError(friendlyError(ownedError, 'Não foi possível carregar sua barbearia. Atualize a página e tente novamente.'))
       setBusy(false)
@@ -431,6 +455,7 @@ function App() {
     setShopLogoUrlInput(owned.logo_url || '')
     setShopCoverUrlInput(owned.cover_url || '')
     setShopThemeInput(owned.theme_color || '#d9b77b')
+    setShopHoursInput(normalizedOpeningHours(owned.opening_hours))
     const [b, s, a] = await Promise.all([
       supabase.from('barbers').select('id,name,active,photo_url,commission_percent,user_id,notifications_enabled').eq('barbershop_id', owned.id).order('name'),
       supabase.from('services').select('id,name,description,price,duration_minutes,active,photo_url').eq('barbershop_id', owned.id).order('name'),
@@ -627,13 +652,15 @@ function App() {
   const saveShop = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!shop) return
+    const invalidDay = Object.values(shopHoursInput).some(day => day.enabled && (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(day.start) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(day.end) || day.start >= day.end))
+    if (invalidDay) { setError('O horário de fechamento deve ser maior que o de abertura em cada dia ativo.'); return }
     const pendingIdentityChanges = Number(shopNameInput.trim() !== shop.name) + Number(shopLogoUrlInput !== (shop.logo_url || '')) + Number(shopCoverUrlInput !== (shop.cover_url || ''))
     if (monthlyIdentityChanges + pendingIdentityChanges > currentPlanLimit.identityChanges) { showUpgradeOffer('Alterar nome ou fotos da barbearia', `Esta atualização usaria ${pendingIdentityChanges} alteração(ões). Você já utilizou ${monthlyIdentityChanges} de ${currentPlanLimit.identityChanges} neste mês.`, 'premium'); return }
     setBusy(true); setError('')
     const { error: saveError } = await supabase.from('barbershops').update({
       name: shopNameInput.trim(), slug: slugify(shopSlugInput), phone: shopPhoneInput.trim() || null,
       description: shopDescriptionInput.trim() || null, address: shopAddressInput.trim() || null,
-      logo_url: shopLogoUrlInput || null, cover_url: shopCoverUrlInput || null, theme_color: shopThemeInput || '#d9b77b',
+      logo_url: shopLogoUrlInput || null, cover_url: shopCoverUrlInput || null, theme_color: shopThemeInput || '#d9b77b', opening_hours: shopHoursInput,
     }).eq('id', shop.id)
     if (saveError) setError(saveError.code === '23505' ? 'Esse link já está sendo usado por outra barbearia.' : friendlyError(saveError))
     else { setNotice('Configurações salvas.'); await refreshDashboard() }
@@ -806,6 +833,8 @@ function App() {
       setError('Escolha uma data e horário futuros.')
       return
     }
+    const serviceDuration = services.find(service => service.id === barberAppointmentService)?.duration_minutes || 30
+    if (!isWithinOpeningHours(normalizedOpeningHours((shop as Shop & {opening_hours?: OpeningHours}).opening_hours), barberAppointmentDate, barberAppointmentTime, serviceDuration)) { setError('Escolha um horário dentro do expediente da barbearia.'); return }
     setBarberAppointmentBusy(true)
     setError('')
     setNotice('')
@@ -1097,7 +1126,7 @@ function App() {
   const shopAppointments = useMemo(() => appointments.filter(a => localDate(new Date(a.starts_at)) === appointmentDate).sort((a,b)=>a.starts_at.localeCompare(b.starts_at)), [appointments, appointmentDate])
   const morningAppointments = shopAppointments.filter(a=>Number(formatTime(a.starts_at).slice(0,2))<12&&a.status!=='cancelled')
   const afternoonAppointments = shopAppointments.filter(a=>Number(formatTime(a.starts_at).slice(0,2))>=12&&a.status!=='cancelled')
-  const appointmentCapacity = barbers.filter(b=>b.active).reduce((total,barber)=>{let open=0;for(let minutes=8*60;minutes<20*60;minutes+=30){const start=new Date(appointmentDate+'T'+String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0')+':00-03:00').getTime();if(appointmentDate===today()&&start<Date.now())continue;const end=start+30*60000;const occupied=shopAppointments.some(a=>a.barber_id===barber.id&&a.status!=='cancelled'&&start<new Date(a.ends_at).getTime()&&end>new Date(a.starts_at).getTime());if(!occupied)open++}return total+open},0)
+  const appointmentCapacity = barbers.filter(b=>b.active).reduce((total,barber)=>{let open=0;for(let minutes=0;minutes<24*60;minutes+=30){const hh=String(Math.floor(minutes/60)).padStart(2,'0'), mm=String(minutes%60).padStart(2,'0');if(!isWithinOpeningHours(normalizedOpeningHours((shop as Shop & {opening_hours?: OpeningHours})?.opening_hours),appointmentDate,hh+':'+mm,30))continue;const start=new Date(appointmentDate+'T'+hh+':'+mm+':00-03:00').getTime();if(start<Date.now())continue;const end=start+30*60000;const occupied=shopAppointments.some(a=>a.barber_id===barber.id&&a.status!=='cancelled'&&start<new Date(a.ends_at).getTime()&&end>new Date(a.starts_at).getTime());if(!occupied)open++}return total+open},0)
   const agendaIsFull = barbers.some(b=>b.active)&&appointmentCapacity===0
   const servicePerformance = services.map(service=>({name:service.name,count:shopAppointments.filter(a=>a.service_id===service.id&&a.status==='completed').length})).sort((a,b)=>b.count-a.count)
   const bestServiceOfDay = servicePerformance.find(item=>item.count>0)
@@ -1142,19 +1171,17 @@ function App() {
   const publicSlots = useMemo(() => {
     if (!publicShop || !publicDate || !selectedPublicService || !publicBarber) return []
     const slots: string[] = []
-    // A função do banco também bloqueia domingos; não mostre opções que serão recusadas.
-    if (new Date(publicDate + 'T12:00:00-03:00').getDay() === 0) return slots
     const now = Date.now()
-    for (let minutes = 8 * 60; minutes <= 20 * 60; minutes += 30) {
+    for (let minutes = 0; minutes < 24 * 60; minutes += 30) {
       const hh = String(Math.floor(minutes / 60)).padStart(2, '0')
       const mm = String(minutes % 60).padStart(2, '0')
+      if (!isWithinOpeningHours(publicHours, publicDate, hh + ':' + mm, selectedPublicService.duration_minutes)) continue
       const start = new Date(publicDate + 'T' + hh + ':' + mm + ':00-03:00')
-      const endsWithinHours = minutes + selectedPublicService.duration_minutes <= 21 * 60
-      if (start.getTime() <= now || !endsWithinHours) continue
+      if (start.getTime() <= now) continue
       slots.push(hh + ':' + mm)
     }
     return slots
-  }, [publicShop, publicDate, selectedPublicService, publicBarber])
+  }, [publicShop, publicDate, selectedPublicService, publicBarber, publicHours])
 
   const [busySlots, setBusySlots] = useState<{ starts_at: string; ends_at: string }[]>([])
   const [busySlotsKey, setBusySlotsKey] = useState('')
@@ -1482,7 +1509,7 @@ function App() {
       </div>
       {barberAppointmentEditing&&<label>Situação<select value={barberAppointmentStatus} onChange={event=>setBarberAppointmentStatus(event.target.value as 'pending'|'confirmed'|'cancelled')}><option value="confirmed">Confirmado</option><option value="pending">Pendente</option><option value="cancelled">Cancelar agendamento</option></select></label>}
       <label>Observações (opcional)<textarea rows={3} maxLength={500} value={barberAppointmentNotes} onChange={event=>setBarberAppointmentNotes(event.target.value)} placeholder="Preferências ou recados do cliente" /></label>
-      <p className="muted">Atendimento de segunda a sábado, das 08h às 21h. Horários ocupados não podem ser reservados novamente.</p>
+      <p className="muted">Respeite os dias e horários definidos pela barbearia. Horários ocupados não podem ser reservados novamente.</p>
       <div className="completion-actions"><button type="button" className="btn btn-outline" disabled={barberAppointmentBusy} onClick={()=>setBarberAppointmentOpen(false)}>Voltar</button><button type="submit" className="btn btn-primary" disabled={barberAppointmentBusy||!services.some(service=>service.active)}>{barberAppointmentBusy?<LoaderCircle size={16} className="spin"/>:<CheckCircle2 size={16}/>} {barberAppointmentBusy?'Salvando...':barberAppointmentEditing?'Salvar alterações':'Criar agendamento'}</button></div>
     </form>
   </section>
@@ -1661,7 +1688,7 @@ function App() {
     </div>}
     <div className="push-final-help"><HelpCircle size={18}/><div><strong>Não recebeu nenhuma notificação?</strong><p>O botão ativa este aparelho. As mensagens chegam apenas quando um evento do sistema é enviado ao seu usuário. Permitir notificações não dispara uma mensagem de teste automaticamente. Se trocou de celular ou reinstalou o app, ative novamente.</p></div></div>
   </section>
-</section>}{tab === 'settings' && <section className="content-section"><div className="page-intro"><div><h2>Minha barbearia</h2><p>Atualize os dados públicos do estabelecimento.</p></div></div><section className="panel settings-panel"><form className="form-stack" onSubmit={saveShop}><label>Nome da barbearia<input required value={shopNameInput} onChange={e => setShopNameInput(e.target.value)} /></label><label>Descrição para os clientes<textarea value={shopDescriptionInput} onChange={e => setShopDescriptionInput(e.target.value)} placeholder="Conte um pouco sobre sua barbearia" rows={3} /></label><label>Endereço (opcional)<input value={shopAddressInput} onChange={e => setShopAddressInput(e.target.value)} placeholder="Rua, número, bairro e cidade" /></label><label>Endereço do link<input required value={shopSlugInput} onChange={e => setShopSlugInput(slugify(e.target.value))} /><small>Link público: {window.location.origin}/b/{slugify(shopSlugInput)}</small></label><label>WhatsApp para contato<input value={shopPhoneInput} onChange={e => setShopPhoneInput(e.target.value)} placeholder="(00) 00000-0000" /></label><label>Cor de destaque<input type="color" value={shopThemeInput} onChange={e => setShopThemeInput(e.target.value)} /><small>Usada nos detalhes da página pública.</small></label><div className="upload-grid"><div><strong>Logo da barbearia</strong>{shopLogoUrlInput && <img className="upload-preview logo-preview" src={shopLogoUrlInput} alt="Prévia do logo" />}<label className="photo-upload"><ImagePlus size={16} /> Escolher logo do aparelho<input type="file" accept="image/*" onChange={e => { void handleShopImage(e.target.files?.[0], 'logo'); e.currentTarget.value = '' }} /></label></div><div><strong>Foto de capa</strong>{shopCoverUrlInput && <img className="upload-preview cover-preview" src={shopCoverUrlInput} alt="Prévia da capa" />}<label className="photo-upload"><ImagePlus size={16} /> Escolher capa do aparelho<input type="file" accept="image/*" onChange={e => { void handleShopImage(e.target.files?.[0], 'cover'); e.currentTarget.value = '' }} /></label></div></div><p className="muted">Imagens de até 8 MB. Depois de enviar, salve as configurações para publicar a identidade visual.</p><button className="btn btn-primary" disabled={busy}><Settings size={16} /> Salvar configurações</button></form><div className="settings-share"><h3>Link de agendamento</h3><p>Compartilhe nas redes sociais ou envie diretamente aos clientes.</p><code>{window.location.origin}/b/{shop.slug}</code><button className="btn btn-outline" onClick={copyLink}><Copy size={15} /> Copiar link</button></div></section><div className="privacy-banner"><ShieldCheck /><div><strong>Separação de dados</strong><p>O banco valida a associação dos profissionais, serviços e atendimentos à mesma barbearia.</p></div></div></section>}
+</section>}{tab === 'settings' && <section className="content-section"><div className="page-intro"><div><h2>Minha barbearia</h2><p>Atualize os dados públicos do estabelecimento.</p></div></div><section className="panel settings-panel"><form className="form-stack" onSubmit={saveShop}><label>Nome da barbearia<input required value={shopNameInput} onChange={e => setShopNameInput(e.target.value)} /></label><label>Descrição para os clientes<textarea value={shopDescriptionInput} onChange={e => setShopDescriptionInput(e.target.value)} placeholder="Conte um pouco sobre sua barbearia" rows={3} /></label><label>Endereço (opcional)<input value={shopAddressInput} onChange={e => setShopAddressInput(e.target.value)} placeholder="Rua, número, bairro e cidade" /></label><label>Endereço do link<input required value={shopSlugInput} onChange={e => setShopSlugInput(slugify(e.target.value))} /><small>Link público: {window.location.origin}/b/{slugify(shopSlugInput)}</small></label><label>WhatsApp para contato<input value={shopPhoneInput} onChange={e => setShopPhoneInput(e.target.value)} placeholder="(00) 00000-0000" /></label><label>Cor de destaque<input type="color" value={shopThemeInput} onChange={e => setShopThemeInput(e.target.value)} /><small>Usada nos detalhes da página pública.</small></label><div className="opening-hours-settings"><h3><Clock3 size={18}/> Horários de atendimento</h3><p className="muted">Configure os dias e horários em que sua barbearia recebe clientes. É possível atender apenas à tarde ou à noite.</p><div className="opening-hours-list">{weekDays.map((name, day) => { const key=String(day), item=shopHoursInput[key]; return <div className="opening-hours-day" key={key}><label className="opening-hours-toggle"><input type="checkbox" checked={item.enabled} onChange={event=>setShopHoursInput(current=>({...current,[key]:{...current[key],enabled:event.target.checked}}))}/><strong>{name}</strong></label>{item.enabled ? <div className="opening-hours-times"><label>Das<input type="time" value={item.start} onChange={event=>setShopHoursInput(current=>({...current,[key]:{...current[key],start:event.target.value}}))}/></label><label>Até<input type="time" value={item.end} onChange={event=>setShopHoursInput(current=>({...current,[key]:{...current[key],end:event.target.value}}))}/></label></div> : <span className="muted">Fechado</span>}</div> })}</div><small>Os horários escolhidos são aplicados à agenda online e aos novos agendamentos. O fechamento deve ser no mesmo dia.</small></div><div className="upload-grid"><div><strong>Logo da barbearia</strong>{shopLogoUrlInput && <img className="upload-preview logo-preview" src={shopLogoUrlInput} alt="Prévia do logo" />}<label className="photo-upload"><ImagePlus size={16} /> Escolher logo do aparelho<input type="file" accept="image/*" onChange={e => { void handleShopImage(e.target.files?.[0], 'logo'); e.currentTarget.value = '' }} /></label></div><div><strong>Foto de capa</strong>{shopCoverUrlInput && <img className="upload-preview cover-preview" src={shopCoverUrlInput} alt="Prévia da capa" />}<label className="photo-upload"><ImagePlus size={16} /> Escolher capa do aparelho<input type="file" accept="image/*" onChange={e => { void handleShopImage(e.target.files?.[0], 'cover'); e.currentTarget.value = '' }} /></label></div></div><p className="muted">Imagens de até 8 MB. Depois de enviar, salve as configurações para publicar a identidade visual.</p><button className="btn btn-primary" disabled={busy}><Settings size={16} /> Salvar configurações</button></form><div className="settings-share"><h3>Link de agendamento</h3><p>Compartilhe nas redes sociais ou envie diretamente aos clientes.</p><code>{window.location.origin}/b/{shop.slug}</code><button className="btn btn-outline" onClick={copyLink}><Copy size={15} /> Copiar link</button></div></section><div className="privacy-banner"><ShieldCheck /><div><strong>Separação de dados</strong><p>O banco valida a associação dos profissionais, serviços e atendimentos à mesma barbearia.</p></div></div></section>}
     <OnboardingAssistant shopId={shop.id} shopName={shop.name} shopSlug={shop.slug} userId={session.user.id}
       currentTab={tab} onNavigate={nextTab => { setTab(nextTab); setMobileNav(false) }}
       reopenToken={onboardingOpenToken} barberCount={barbers.filter(barber => barber.active).length}
