@@ -1,0 +1,12 @@
+/* Estado real da agenda: Online / poucos horários / Offline */
+.live-availability{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%;width:fit-content;box-sizing:border-box;padding:9px 13px;border:1px solid transparent;border-radius:11px;font-size:12px;font-weight:750;line-height:1.35;letter-spacing:.01em;position:relative}
+.live-availability svg{flex:0 0 auto}
+.live-availability small{font-size:11px;font-weight:500;opacity:.88;padding-left:8px;border-left:1px solid currentColor}
+.live-availability-online{background:rgba(18,132,70,.26);border-color:rgba(80,220,133,.48);color:#9cf0b4}
+.live-availability-limited{background:rgba(172,106,15,.26);border-color:rgba(255,193,82,.55);color:#ffd78d}
+.live-availability-offline{background:rgba(165,35,43,.28);border-color:rgba(240,99,104,.56);color:#ffb2b5}
+.live-availability-unknown{background:rgba(120,120,120,.12);border-color:rgba(130,130,130,.28);color:#d0cec9}
+.live-availability-compact{padding:7px 11px;font-size:11px}
+.booking-hero-content>.live-availability{margin:8px 0 14px;box-shadow:0 3px 16px #0003;backdrop-filter:blur(5px)}
+.live-availability-admin{margin-bottom:16px}
+@media(max-width:560px){.live-availability{padding:9px 11px;font-size:11px;gap:6px}.live-availability small{flex-basis:100%;border-left:0;padding-left:24px}.booking-hero-content>.live-availability{max-width:100%}}
