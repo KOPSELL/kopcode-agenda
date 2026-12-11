@@ -1662,7 +1662,7 @@ function App() {
     const barberRevenue = barberCompleted.reduce((sum, a) => sum + Math.max(0, Number(a.price_at_booking ?? services.find(s => s.id === a.service_id)?.price ?? 0) - Number(a.discount_amount || 0)), 0)
     const barberCommission = barberRevenue * Number(barberProfile.commission_percent || 0) / 100
     return <main className="app-shell"><div className="dashboard-area" style={{ marginLeft: 0, width: '100%' }}>
-      <header className="dashboard-header"><div><span className="eyebrow">ÁREA DO PROFISSIONAL</span><h1>{barberProfile.name}</h1><p>{shop.name}</p></div><div className="header-actions"><button className="btn btn-outline btn-sm" type="button" onClick={()=>setBarberSection('notifications')}><Bell size={15} /> Notificações</button><button className="btn btn-primary btn-sm btn-logout" type="button" onClick={handleSignOut}><LogOut size={15} /><span>Sair da conta</span></button></div></header>
+      <header className="dashboard-header"><div><span className="eyebrow">ÁREA DO PROFISSIONAL</span><h1>{barberProfile.name}</h1><p>{shop.name}</p><LiveAvailability slug={shop.slug} compact/></div><div className="header-actions"><button className="btn btn-outline btn-sm" type="button" onClick={()=>setBarberSection('notifications')}><Bell size={15} /> Notificações</button><button className="btn btn-primary btn-sm btn-logout" type="button" onClick={handleSignOut}><LogOut size={15} /><span>Sair da conta</span></button></div></header>
       {error && <div className="alert alert-error dashboard-alert">{error}</div>}
       {notice && <div className="alert alert-success dashboard-alert"><CheckCircle2 size={16}/>{notice}</div>}
       <div className="barber-shortcut-tabs" role="group" aria-label="Área do barbeiro">
