@@ -652,7 +652,7 @@ function App() {
   const saveShop = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!shop) return
-    const invalidDay = Object.values(shopHoursInput).some(day => day.enabled && (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(day.start) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(day.end) || day.start >= day.end))
+    const invalidDay = Object.values(shopHoursInput).some(day => day.enabled && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(day.start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(day.end) || day.start >= day.end))
     if (invalidDay) { setError('O horário de fechamento deve ser maior que o de abertura em cada dia ativo.'); return }
     const pendingIdentityChanges = Number(shopNameInput.trim() !== shop.name) + Number(shopLogoUrlInput !== (shop.logo_url || '')) + Number(shopCoverUrlInput !== (shop.cover_url || ''))
     if (monthlyIdentityChanges + pendingIdentityChanges > currentPlanLimit.identityChanges) { showUpgradeOffer('Alterar nome ou fotos da barbearia', `Esta atualização usaria ${pendingIdentityChanges} alteração(ões). Você já utilizou ${monthlyIdentityChanges} de ${currentPlanLimit.identityChanges} neste mês.`, 'premium'); return }
