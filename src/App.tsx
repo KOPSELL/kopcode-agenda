@@ -152,6 +152,9 @@ function App() {
   const [services, setServices] = useState<Service[]>([])
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [crmCustomers, setCrmCustomers] = useState<CrmCustomer[]>([])
+  const [bookingCustomers, setBookingCustomers] = useState<{id:string;full_name:string;phone:string}[]>([])
+  const [adminSelectedCustomer, setAdminSelectedCustomer] = useState('')
+  const [barberSelectedCustomer, setBarberSelectedCustomer] = useState('')
   const [shopPlan, setShopPlan] = useState<ShopPlan | null>(null)
   const [paymentBusy, setPaymentBusy] = useState(false)
   const [paymentOrder, setPaymentOrder] = useState('')
@@ -446,6 +449,8 @@ function App() {
           .select('id,name,description,price,duration_minutes,active,photo_url')
           .eq('barbershop_id', assignedBarber.barbershop_id)
       ])
+      const { data: existingCustomers } = await supabase.rpc('get_staff_appointment_customers')
+      setBookingCustomers((existingCustomers || []) as {id:string;full_name:string;phone:string}[])
       setBarberProfile(assignedBarber as Barber)
       setShop(assignedShop as Shop)
       setBarbers([assignedBarber as Barber])
@@ -456,6 +461,8 @@ function App() {
       return
     }
     setBarberProfile(null)
+    const { data: existingCustomers } = await supabase.rpc('get_staff_appointment_customers')
+    setBookingCustomers((existingCustomers || []) as {id:string;full_name:string;phone:string}[])
     setShop(owned as Shop)
     setShopNameInput(owned.name)
     setShopPhoneInput(owned.phone || '')
@@ -815,6 +822,7 @@ function App() {
     const activeServices = services.filter(service => service.active)
     setAdminAppointmentBarber(activeBarbers[0]?.id || '')
     setAdminAppointmentService(activeServices[0]?.id || '')
+    setAdminSelectedCustomer('')
     setAdminAppointmentName('')
     setAdminAppointmentPhone('')
     setAdminAppointmentDate(appointmentDate >= today() ? appointmentDate : today())
@@ -834,8 +842,8 @@ function App() {
     if (adminAppointmentName.trim().length < 2 || adminAppointmentName.trim().length > 100) {
       setAdminAppointmentError('Informe o nome do cliente.'); return
     }
-    if (!/^([0-9]{10,11})$/.test(adminAppointmentPhone.replace(/\D/g,''))) {
-      setAdminAppointmentError('Informe um WhatsApp válido com DDD.'); return
+    if (adminAppointmentPhone.trim() && !/^([0-9]{10,11})$/.test(adminAppointmentPhone.replace(/\D/g,''))) {
+      setAdminAppointmentError('Se informar o WhatsApp, use um número válido com DDD.'); return
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(adminAppointmentDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(adminAppointmentTime)) {
       setAdminAppointmentError('Selecione data e horário válidos.'); return
@@ -877,6 +885,7 @@ function App() {
 
   const openBarberAppointment = (appointment: Appointment | null = null) => {
     if (!barberProfile) return
+    setBarberSelectedCustomer('')
     setBarberAppointmentEditing(appointment)
     setBarberAppointmentName(appointment?.client_name || '')
     setBarberAppointmentPhone(appointment?.client_phone || '')
@@ -899,8 +908,8 @@ function App() {
       return
     }
     const phone = barberAppointmentPhone.replace(/\D/g, '')
-    if (![10,11,12,13].includes(phone.length)) {
-      setError('Informe o WhatsApp do cliente com DDD.')
+    if (phone.length > 0 && ![10,11,12,13].includes(phone.length)) {
+      setError('Se informar o WhatsApp, use um número válido com DDD.')
       return
     }
     const dateTime = new Date(barberAppointmentDate+'T'+barberAppointmentTime+':00-03:00')
@@ -1575,8 +1584,9 @@ function App() {
       <button type="button" className="icon-button" disabled={barberAppointmentBusy} onClick={()=>setBarberAppointmentOpen(false)} aria-label="Fechar"><X size={18}/></button>
     </div>
     <form onSubmit={saveBarberAppointment} className="form-stack barber-appointment-form">
+      <label>Cliente já cadastrado (opcional)<select value={barberSelectedCustomer} onChange={event=>{const id=event.target.value;setBarberSelectedCustomer(id);const customer=bookingCustomers.find(item=>item.id===id);if(customer){setBarberAppointmentName(customer.full_name);setBarberAppointmentPhone(customer.phone || '')}}}><option value="">Novo cliente / digitar nome</option>{bookingCustomers.map(customer=><option key={customer.id} value={customer.id}>{customer.full_name}{customer.phone?' · '+customer.phone:''}</option>)}</select><small>Ao selecionar, os dados do cliente são preenchidos automaticamente.</small></label>
       <label>Nome do cliente<input required minLength={2} maxLength={100} autoComplete="name" value={barberAppointmentName} onChange={event=>setBarberAppointmentName(event.target.value)} placeholder="Nome do cliente" /></label>
-      <label>WhatsApp com DDD<input required type="tel" inputMode="tel" value={barberAppointmentPhone} onChange={event=>setBarberAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999" /></label>
+      <label>WhatsApp com DDD (opcional)<input type="tel" inputMode="tel" value={barberAppointmentPhone} onChange={event=>setBarberAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999" /></label>
       <label>Serviço<select required value={barberAppointmentService} onChange={event=>setBarberAppointmentService(event.target.value)}><option value="">Selecione um serviço</option>{services.filter(service=>service.active).map(service=><option key={service.id} value={service.id}>{service.name} · {service.duration_minutes} min · {money(service.price)}</option>)}</select></label>
       <div className="barber-appointment-datetime">
         <label>Data<input required type="date" min={today()} value={barberAppointmentDate} onChange={event=>setBarberAppointmentDate(event.target.value)} /></label>
@@ -1617,8 +1627,9 @@ function App() {
         <div className="panel-title"><div><span className="eyebrow">ATENDIMENTO PRESENCIAL</span><h2 id="admin-appointment-title">Novo agendamento</h2><p>Cadastre um cliente que chegou ou solicitou um horário pessoalmente.</p></div><button type="button" className="icon-button" disabled={adminAppointmentBusy} aria-label="Fechar" onClick={()=>setAdminAppointmentOpen(false)}><X size={18}/></button></div>
         <form className="form-stack barber-appointment-form" onSubmit={saveAdminAppointment}>
           {adminAppointmentError&&<div className="alert alert-error" role="alert">{adminAppointmentError}</div>}
+          <label>Cliente já cadastrado (opcional)<select value={adminSelectedCustomer} onChange={event=>{const id=event.target.value;setAdminSelectedCustomer(id);const customer=bookingCustomers.find(item=>item.id===id);if(customer){setAdminAppointmentName(customer.full_name);setAdminAppointmentPhone(customer.phone || '')}}}><option value="">Novo cliente / digitar nome</option>{bookingCustomers.map(customer=><option key={customer.id} value={customer.id}>{customer.full_name}{customer.phone?' · '+customer.phone:''}</option>)}</select><small>Selecione um cliente para preencher automaticamente o nome e o telefone.</small></label>
           <label>Nome do cliente<input required minLength={2} maxLength={100} autoComplete="name" value={adminAppointmentName} onChange={event=>setAdminAppointmentName(event.target.value)} placeholder="Nome do cliente"/></label>
-          <label>WhatsApp com DDD<input required type="tel" inputMode="tel" value={adminAppointmentPhone} onChange={event=>setAdminAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999"/></label>
+          <label>WhatsApp com DDD (opcional)<input type="tel" inputMode="tel" value={adminAppointmentPhone} onChange={event=>setAdminAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999"/></label>
           <label>Profissional<select required value={adminAppointmentBarber} onChange={event=>setAdminAppointmentBarber(event.target.value)}><option value="">Selecione o barbeiro</option>{barbers.filter(barber=>barber.active).map(barber=><option key={barber.id} value={barber.id}>{barber.name}</option>)}</select></label>
           <label>Serviço<select required value={adminAppointmentService} onChange={event=>setAdminAppointmentService(event.target.value)}><option value="">Selecione o serviço</option>{services.filter(service=>service.active).map(service=><option key={service.id} value={service.id}>{service.name} · {service.duration_minutes} min · {money(service.price)}</option>)}</select></label>
           <div className="barber-appointment-datetime"><label>Data<input required type="date" min={today()} value={adminAppointmentDate} onChange={event=>setAdminAppointmentDate(event.target.value)}/></label><label>Horário<input required type="time" step="1800" value={adminAppointmentTime} onChange={event=>setAdminAppointmentTime(event.target.value)}/></label></div>
