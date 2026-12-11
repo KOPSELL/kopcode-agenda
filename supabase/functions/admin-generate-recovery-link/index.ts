@@ -52,8 +52,8 @@ Deno.serve(async (req) => {
     if (generateError || !tokenHash) return json({ error: 'Não foi possível criar o link de recuperação' }, 502)
 
     const link = new URL('https://agenda.kopcode.com.br/recuperar-senha')
-    link.searchParams.set('token_hash', tokenHash)
-    link.searchParams.set('type', 'recovery')
+    // Use a URL fragment: the recovery credential is not sent in HTTP requests or Referer headers.
+    link.hash = new URLSearchParams({ token_hash: tokenHash, type: 'recovery' }).toString()
     return json({ link: link.toString() })
   } catch {
     return json({ error: 'Não foi possível gerar o link. Tente novamente.' }, 500)
