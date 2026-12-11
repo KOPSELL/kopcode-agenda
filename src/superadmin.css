@@ -39,3 +39,15 @@
 .sa-recovery-panel .sa-recovery-message{margin:14px 0;padding:12px;border-radius:8px;border:1px solid rgba(120,150,120,.35);line-height:1.5}
 .sa-recovery-panel>small{display:block;margin-top:14px;opacity:.7}
 @media(max-width:600px){.sa-recovery-panel{padding:14px}.sa-recovery-panel form{display:grid;grid-template-columns:1fr}.sa-recovery-panel form button{width:100%}}
+
+/* Geração e compartilhamento seguro de link de recuperação pelo WhatsApp */
+.sa-share-recovery{display:grid;gap:12px;margin-top:20px;padding-top:18px;border-top:1px solid rgba(130,130,130,.3)}
+.sa-share-recovery p{font-size:13px;line-height:1.5;opacity:.83;max-width:730px}
+.sa-share-recovery>button{justify-self:start}
+.sa-recovery-generated{display:grid;gap:10px;border:1px solid rgba(151,173,148,.35);border-radius:12px;padding:14px}
+.sa-recovery-generated label{display:grid;gap:6px;min-width:0;font-size:12px}
+.sa-recovery-generated input{box-sizing:border-box;width:100%;min-width:0;padding:10px;border-radius:8px}
+.sa-recovery-links{display:flex;flex-wrap:wrap;gap:9px}
+.sa-recovery-links a{display:inline-flex;align-items:center;justify-content:center;padding:10px 15px;border-radius:8px;background:#23844b;color:white;text-decoration:none;font-weight:600}
+.sa-recovery-error{color:#ffaaaa;overflow-wrap:anywhere}
+@media(max-width:600px){.sa-share-recovery>button,.sa-recovery-links>button,.sa-recovery-links>a{width:100%}.sa-recovery-links{display:grid;grid-template-columns:1fr}}
