@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import OnboardingAssistant from './OnboardingAssistant'
+import IphoneTutorialVideo from './IphoneTutorialVideo'
 
 type OpeningDay = { enabled: boolean; start: string; end: string }
 type OpeningHours = Record<string, OpeningDay>
@@ -1689,6 +1690,7 @@ function App() {
       <button type="button" className={notificationDevice==='android'?'selected':''} aria-pressed={notificationDevice==='android'} onClick={()=>setNotificationDevice('android')}><Smartphone size={17}/> Android / Chrome</button>
     </div>
     {notificationDevice==='iphone'?<div className="push-instructions">
+      <IphoneTutorialVideo />
       <p className="push-guide-note"><ShieldCheck size={17}/> Necessário iOS 16.4 ou mais recente. Para receber notificações, o site deve estar instalado na Tela de Início e aberto por seu ícone.</p>
       <ol className="push-guide-steps">
         <li><span className="push-step-number">1</span><div><h4>Abra o site no Safari</h4><p>No iPhone, abra o aplicativo <strong>Safari</strong>, digite <strong>agenda.kopcode.com.br/barber</strong> e entre com seu login de profissional.</p><div className="push-illustration push-illustration-safari"><span className="push-ui-bar">Safari <span>•••</span></span><div className="push-ui-address">🔒 agenda.kopcode.com.br</div><div className="push-ui-site"><Scissors size={18}/> agenda<span>kopcode</span></div><div className="push-ui-bottom"><Share size={21}/><span>Toque em Compartilhar</span></div></div></div></li>
@@ -1937,6 +1939,7 @@ function App() {
       <button type="button" className={notificationDevice==='android'?'selected':''} aria-pressed={notificationDevice==='android'} onClick={()=>setNotificationDevice('android')}><Smartphone size={17}/> Android / Chrome</button>
     </div>
     {notificationDevice==='iphone'?<div className="push-instructions">
+      <IphoneTutorialVideo />
       <p className="push-guide-note"><ShieldCheck size={17}/> Necessário iOS 16.4 ou mais recente. Para receber notificações, o site deve estar instalado na Tela de Início e aberto por seu ícone.</p>
       <ol className="push-guide-steps">
         <li><span className="push-step-number">1</span><div><h4>Abra o site no Safari</h4><p>No iPhone, abra o aplicativo <strong>Safari</strong>, digite <strong>agenda.kopcode.com.br/barber</strong> e entre com seu login de profissional.</p><div className="push-illustration push-illustration-safari"><span className="push-ui-bar">Safari <span>•••</span></span><div className="push-ui-address">🔒 agenda.kopcode.com.br</div><div className="push-ui-site"><Scissors size={18}/> agenda<span>kopcode</span></div><div className="push-ui-bottom"><Share size={21}/><span>Toque em Compartilhar</span></div></div></div></li>
