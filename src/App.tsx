@@ -48,7 +48,9 @@ type CrmCustomer = { id: string; full_name: string; phone: string; notes: string
 type ShopPlan = { plan_code: 'inicio' | 'premium' | 'definitivo'; status: string; trial_ends_at: string | null; current_period_end?: string | null }
 const planLimits = { inicio: { barbers: 2, identityChanges: 2 }, premium: { barbers: 4, identityChanges: 4 }, definitivo: { barbers: Infinity, identityChanges: 4 } } as const
 const planNames = { inicio: 'Inicial', premium: 'Intermediário', definitivo: 'Definitivo' } as const
-type Tab = 'overview' | 'appointments' | 'crm' | 'barbers' | 'services' | 'products' | 'accounting' | 'plan' | 'whatsapp-ai' | 'notifications' | 'settings'
+type CutPlan = {id:string;name:string;description?:string|null;price:number;cuts_per_month:number;active?:boolean}
+type CutMembership = {id:string;plan_id:string;plan_name:string;client_name:string;client_phone:string;payment_method:string;status:string;price_paid:number;cuts_limit:number;requested_at:string;activated_at?:string|null;ends_at?:string|null;used:number}
+type Tab = 'overview' | 'subscriptions' | 'appointments' | 'crm' | 'barbers' | 'services' | 'products' | 'accounting' | 'plan' | 'whatsapp-ai' | 'notifications' | 'settings'
 const money = (value: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value || 0))
 const localDate = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
 const formatDate = (value: string) => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date(value))
@@ -164,6 +166,20 @@ function App() {
   const [tab, setTab] = useState<Tab>('overview')
   const [publicShop, setPublicShop] = useState<PublicShop | null>(null)
   const [publicProducts, setPublicProducts] = useState<PublicProduct[]>([])
+  const [cutPublicPlans,setCutPublicPlans] = useState<CutPlan[]>([])
+  const [cutCustomerMemberships,setCutCustomerMemberships] = useState<CutMembership[]>([])
+  const [cutSelectedMembership,setCutSelectedMembership] = useState('')
+  const [cutRequestMethod,setCutRequestMethod] = useState('pix')
+  const [cutPublicBusy,setCutPublicBusy] = useState(false)
+  const [cutPublicMessage,setCutPublicMessage] = useState('')
+  const [cutPlans,setCutPlans] = useState<CutPlan[]>([])
+  const [cutMembers,setCutMembers] = useState<CutMembership[]>([])
+  const [cutPlanName,setCutPlanName] = useState('Plano mensal de cortes')
+  const [cutPlanPrice,setCutPlanPrice] = useState('120')
+  const [cutPlanLimit,setCutPlanLimit] = useState('4')
+  const [cutPlanDescription,setCutPlanDescription] = useState('')
+  const [cutBusy,setCutBusy] = useState(false)
+  const [cutMessage,setCutMessage] = useState('')
   const [publicService, setPublicService] = useState('')
   const [publicBarber, setPublicBarber] = useState('')
   const [publicDate, setPublicDate] = useState(today())
@@ -191,7 +207,7 @@ function App() {
   const forgetCustomer = () => {
     if (!window.confirm('Remover os dados deste aparelho? O histórico vinculado a ele não poderá ser recuperado sem verificação adicional.')) return
     try { localStorage.removeItem('agenda-customer-v1:' + publicSlug) } catch { return }
-    setCustomer(null); setPublicName(''); setPublicPhone(''); setCustomerHistory(null); setHistoryOpen(false); setHistoryError('')
+    setCustomer(null); setPublicName(''); setPublicPhone(''); setCustomerHistory(null); setHistoryOpen(false); setHistoryError(''); setCutCustomerMemberships([]); setCutSelectedMembership('')
   }
   const openCustomerHistory = async () => {
     if (!customer || !publicSlug) return
@@ -403,10 +419,51 @@ function App() {
       setPublicHours(normalizedOpeningHours(hoursData))
       const { data: catalog } = await supabase.rpc('get_public_products', { p_slug: slug })
       setPublicProducts((catalog || []) as PublicProduct[])
+      const {data: cutCatalog} = await supabase.rpc('cut_subscription_public_plans',{p_slug:slug})
+      setCutPublicPlans((cutCatalog || []) as CutPlan[])
       if (data.services?.length) setPublicService(data.services[0].id)
       if (data.barbers?.length) setPublicBarber(data.barbers[0].id)
     }
     setBusy(false)
+  }
+  const loadCutMemberships = async (slug:string,token:string) => {
+    const {data,error:e}=await supabase.rpc('cut_subscription_customer_status',{p_slug:slug,p_token:token})
+    if(!e)setCutCustomerMemberships((data||[]) as CutMembership[])
+  }
+  useEffect(()=>{if(publicSlug&&customer?.token) void loadCutMemberships(publicSlug,customer.token)},[publicSlug,customer?.token])
+  const requestCutMembership = async (planId:string) => {
+    if(!customer||!publicSlug)return
+    setCutPublicBusy(true);setCutPublicMessage('')
+    const {error:e}=await supabase.rpc('cut_subscription_request',{p_slug:publicSlug,p_plan:planId,p_name:customer.name,p_phone:customer.phone,p_token:customer.token,p_method:cutRequestMethod})
+    if(e)setCutPublicMessage(e.message)
+    else {setCutPublicMessage('Solicitação enviada! Faça o pagamento presencialmente na barbearia. O profissional ativará o plano após receber.');await loadCutMemberships(publicSlug,customer.token)}
+    setCutPublicBusy(false)
+  }
+  const loadCutStaff=async (shopId:string) => {
+    const {data,error:e}=await supabase.rpc('cut_subscription_staff_list',{p_shop:shopId})
+    if(!e){setCutPlans((data?.plans||[]) as CutPlan[]);setCutMembers((data?.subscriptions||[]) as CutMembership[])}
+  }
+  const createCutPlan=async (event:FormEvent) => {
+    event.preventDefault();if(!shop||cutBusy)return
+    setCutBusy(true);setCutMessage('')
+    const {error:e}=await supabase.rpc('cut_subscription_save_plan',{p_shop:shop.id,p_id:null,p_name:cutPlanName,p_description:cutPlanDescription,p_price:Number(cutPlanPrice),p_cuts:Number(cutPlanLimit),p_active:true})
+    if(e)setCutMessage(e.message)
+    else {setCutMessage('Plano de cortes criado. Ele já aparece para os clientes.');await loadCutStaff(shop.id)}
+    setCutBusy(false)
+  }
+  const toggleCutPlan=async (plan:CutPlan) => {
+    if(!shop||cutBusy)return
+    setCutBusy(true);setCutMessage('')
+    const {error:e}=await supabase.rpc('cut_subscription_save_plan',{p_shop:shop.id,p_id:plan.id,p_name:plan.name,p_description:plan.description||'',p_price:Number(plan.price),p_cuts:Number(plan.cuts_per_month),p_active:!plan.active})
+    if(e)setCutMessage(e.message);else await loadCutStaff(shop.id)
+    setCutBusy(false)
+  }
+  const updateCutMembership=async (id:string,action:'activate'|'cancel')=>{
+    if(!shop||cutBusy||!window.confirm(action==='activate'?'Confirmar que recebeu o pagamento e ativar esta assinatura por 30 dias?':'Cancelar esta assinatura?'))return
+    setCutBusy(true);setCutMessage('')
+    const {error:e}=await supabase.rpc('cut_subscription_confirm',{p_id:id,p_action:action})
+    if(e)setCutMessage(e.message);else {setCutMessage(action==='activate'?'Pagamento confirmado! Assinatura ativa e contabilizada.':'Assinatura cancelada.');await loadCutStaff(shop.id)}
+    setCutBusy(false)
   }
 
   const loadDashboard = useCallback(async (userId: string) => {
@@ -463,6 +520,7 @@ function App() {
       setServices((ownServices || []) as Service[])
       setAppointments((ownAppointments || []) as Appointment[])
       if (ownAppointmentsError || ownServicesError) setError(friendlyError(ownAppointmentsError || ownServicesError, 'Não foi possível carregar seus dados.'))
+      void loadCutStaff(assignedBarber.barbershop_id)
       setBusy(false)
       return
     }
@@ -470,6 +528,7 @@ function App() {
     const { data: existingCustomers } = await supabase.rpc('get_staff_appointment_customers')
     setBookingCustomers((existingCustomers || []) as {id:string;full_name:string;phone:string}[])
     setShop(owned as Shop)
+    void loadCutStaff(owned.id)
     setShopNameInput(owned.name)
     setShopPhoneInput(owned.phone || '')
     setShopSlugInput(owned.slug)
@@ -1654,6 +1713,7 @@ function App() {
 
   const navItems: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
+    { id: 'subscriptions', label: 'Assinaturas de cortes', icon: CalendarCheck },
     { id: 'appointments', label: 'Agendamentos', icon: CalendarDays },
     { id: 'crm', label: 'Clientes e fidelidade', icon: Users },
     { id: 'barbers', label: 'Profissionais', icon: Users },
