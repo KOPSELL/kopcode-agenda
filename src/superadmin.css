@@ -13,3 +13,18 @@
 .sa-support-day>label{min-width:110px}.sa-support-day>div{display:flex;align-items:center;gap:8px}.sa-support-day input[type=time]{width:120px}
 .sa-support-list{display:grid;gap:10px}.sa-support-item{display:flex;align-items:end;gap:10px;flex-wrap:wrap;padding:12px;border:1px solid rgba(128,128,128,.2);border-radius:10px}.sa-support-item>input{flex:1;min-width:150px}.sa-support-item>label{display:flex;flex-direction:column;gap:5px}.sa-support-item>label:has(input[type=checkbox]){flex-direction:row;align-items:center}.sa-support-item input[type=number]{width:95px}.sa-support-error{color:#e88c8c}
 @media(max-width:640px){.sa-support-grid{grid-template-columns:1fr}.sa-support-day{align-items:flex-start;flex-direction:column}.sa-support-day>div{width:100%}.sa-support-day input[type=time]{width:calc(50% - 20px)}.sa-support-item{align-items:stretch;flex-direction:column}.sa-support-item input[type=number]{width:100%}}
+
+/* Planilha consolidada de atendimentos — Super Admin */
+.sa-admin-sheet{margin:18px 0 20px}
+.sa-admin-sheet-toolbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.sa-admin-sheet-toolbar p{font-size:13px;opacity:.75;margin:5px 0}
+.sa-admin-sheet-toolbar>div:last-child{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.sa-admin-sheet-toolbar label{display:flex;flex-direction:column;gap:5px;font-size:12px}
+.sa-admin-sheet-toolbar select{min-height:37px;min-width:130px}
+.sa-admin-sheet-scroll{overflow-x:auto;max-width:100%;border:1px solid rgba(130,130,130,.3);border-radius:12px;scrollbar-width:thin}
+.sa-admin-sheet-scroll table{min-width:830px;width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+.sa-admin-sheet-scroll th{padding:13px 11px;background:rgba(120,120,120,.12);white-space:nowrap;font-size:11px}
+.sa-admin-sheet-scroll td{padding:12px 11px;border-top:1px solid rgba(130,130,130,.2)}
+.sa-admin-sheet-scroll tbody tr:hover{background:rgba(120,120,120,.07)}
+.sa-admin-sheet>small{display:block;margin-top:8px;opacity:.65}
+@media(max-width:600px){.sa-admin-sheet-toolbar>div:last-child{width:100%}.sa-admin-sheet-toolbar label{flex:1;min-width:120px}.sa-admin-sheet-toolbar button{width:100%}}
