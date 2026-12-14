@@ -15,12 +15,12 @@ import LiveAvailability from './LiveAvailability'
 type OpeningDay = { enabled: boolean; start: string; end: string; breakEnabled?: boolean; breakStart?: string; breakEnd?: string }
 type OpeningHours = Record<string, OpeningDay>
 const weekDays = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado']
-const defaultOpeningHours = (): OpeningHours => Object.fromEntries(weekDays.map((_, day) => [String(day), { enabled: day !== 0, start: '08:00', end: '21:00' }]))
+const defaultOpeningHours = (): OpeningHours => Object.fromEntries(weekDays.map((_, day) => [String(day), { enabled: day !== 0, start: '08:00', end: '21:00', breakEnabled: true, breakStart: '12:00', breakEnd: '13:30' }]))
 const normalizedOpeningHours = (input: unknown): OpeningHours => {
   const data = input && typeof input === 'object' ? input as Record<string, Partial<OpeningDay>> : {}
   return Object.fromEntries(weekDays.map((_, day) => {
     const item = data[String(day)]
-    return [String(day), { enabled: typeof item?.enabled === 'boolean' ? item.enabled : day !== 0, start: item?.start || '08:00', end: item?.end || '21:00', breakEnabled: item?.breakEnabled === true, breakStart: item?.breakStart || '12:00', breakEnd: item?.breakEnd || '13:30' }]
+    return [String(day), { enabled: typeof item?.enabled === 'boolean' ? item.enabled : day !== 0, start: item?.start || '08:00', end: item?.end || '21:00', breakEnabled: item?.breakEnabled ?? ((item?.start || '08:00') < '12:00' && (item?.end || '21:00') > '13:30'), breakStart: item?.breakStart || '12:00', breakEnd: item?.breakEnd || '13:30' }]
   }))
 }
 const isWithinOpeningHours = (hours: OpeningHours, date: string, time: string, duration: number) => {
