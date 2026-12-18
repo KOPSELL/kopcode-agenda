@@ -7,6 +7,13 @@
 
 
 /* personalização visual e upload de imagens */
+.closure-picker{display:grid;gap:14px;padding:20px;margin-bottom:22px}
+.closure-picker h3,.closure-picker p{margin:0}
+.closure-picker label{max-width:250px}
+.closure-options,.closure-item{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.closure-picker .btn{white-space:normal;height:auto;line-height:1.5}
+.closure-item{justify-content:space-between;border-top:1px solid var(--line);padding-top:12px}
+.booking-dates .booking-date-option:disabled{opacity:.48;text-decoration:line-through;cursor:not-allowed}
 .photo-upload{display:inline-flex;align-items:center;justify-content:center;gap:7px;width:max-content;max-width:100%;padding:8px 10px;border:1px solid rgba(217,183,123,.32);border-radius:8px;color:var(--gold);font-size:11px;cursor:pointer;background:rgba(217,183,123,.06)}
 .photo-upload input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .upload-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:14px;border:1px solid var(--line);border-radius:10px}
