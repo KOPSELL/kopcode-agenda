@@ -28,7 +28,10 @@ async function deliver(p:any,kind:string,t:Date){
  try{
  const a=check(await db.rpc('owner_report_totals',{s:p.shop,d,e}))
  const revenue=a.services+a.products+a.subs
- const text=['*AgendaKopcode • '+kind+'*',shop.name,br(d)+(d===e?'':' a '+br(e)), 'Atendimentos concluídos '+a.count,'Serviços '+money(a.services),'Produtos '+money(a.products),'Assinaturas '+money(a.subs),'*Faturamento '+money(revenue)+'*','Custo dos produtos '+money(a.cost),'Comissões '+money(a.commission),'Despesas '+money(a.expenses),'*Resultado estimado '+money(revenue-a.cost-a.commission-a.expenses)+'*'].join('\n')
+ const counts=await db.from('appointments').select('id',{count:'exact',head:true}).eq('barbershop_id',p.shop).gte('starts_at',d+'T00:00:00-03:00').lt('starts_at',date(new Date(end.getTime()+86400000))+'T00:00:00-03:00')
+ const cancelled=await db.from('appointments').select('id',{count:'exact',head:true}).eq('barbershop_id',p.shop).eq('status','cancelled').gte('starts_at',d+'T00:00:00-03:00').lt('starts_at',date(new Date(end.getTime()+86400000))+'T00:00:00-03:00')
+ const volume=counts.count!=null&&cancelled.count!=null?['Agendamentos sem cancelamentos: '+(counts.count-cancelled.count),'Cancelados: '+cancelled.count]:[]
+ const text=['*AgendaKopcode • '+kind+'*',shop.name,br(d)+(d===e?'':' a '+br(e)),'','*Faturamento '+money(revenue)+'*','Resultado estimado '+money(revenue-a.cost-a.commission-a.expenses),'',...volume,'Concluídos: '+a.count,'','Serviços '+money(a.services),'Produtos '+money(a.products),'Assinaturas '+money(a.subs),'Custo dos produtos '+money(a.cost),'Comissões '+money(a.commission),'Despesas '+money(a.expenses)].join('\n')
  const fresh=check(await prefs().select('*').match({shop:p.shop,uid:p.uid,phone:p.phone}).is('pin',null).maybeSingle())
  if(fresh)await sendOwnerReport({role:'owner',shopId:p.shop,verifiedPhone:p.phone,reportsEnabled:test||fresh[({Diário:'daily',Semanal:'weekly',Mensal:'monthly'} as any)[kind]]},{shopId:p.shop,text})
  if(fresh)status='Aceito pela Evolution'

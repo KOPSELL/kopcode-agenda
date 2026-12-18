@@ -1,0 +1,31 @@
+.ak-theme,.ak-range button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px;border-radius:10px;color:inherit;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+.ak-range,.ak-range>div{display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.ak-range button:disabled{opacity:.4;cursor:default}
+.ak-week,.ak-month{border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:clamp(14px,2vw,24px);margin-bottom:16px}
+.ak-week{border-top:3px solid var(--gold)}
+.ak-week small,.ak-numbers{color:var(--muted)}
+.ak-numbers{display:grid;grid-template-columns:1.4fr repeat(3,1fr);gap:14px;margin:18px 0;font-size:13px}
+.ak-numbers strong,.ak-month strong{display:block;font-size:clamp(18px,2vw,26px);font-family:Manrope,sans-serif;color:var(--gold2);margin-top:5px;overflow-wrap:anywhere}
+.ak-month{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.ak-breakdown summary{cursor:pointer;padding:12px 0 20px;color:var(--gold)}
+.ak-warn{color:var(--gold2);margin:14px 0 0;font-size:14px}
+.ak-opt{display:flex!important;align-items:flex-start;gap:10px;line-height:1.55;margin:14px 0}
+.ak-opt input{flex:none;width:18px!important;height:18px!important;accent-color:#b28243}
+@media(max-width:760px){.ak-numbers{grid-template-columns:1fr 1fr}.ak-theme{font-size:12px}.app-shell .dashboard-header{flex-wrap:wrap}}
+html.ak-light,html.ak-light body,.ak-light .app-shell{--bg:#f6f3ed;--panel:#fffdf9;--panel2:#eee8dd;--line:#dfd9ce;--muted:#675f53;--gold:#875713;--gold2:#734610;--green:#12643f;--red:#a42828;color-scheme:light;background:#f6f3ed;color:#26251f}
+.ak-light .app-shell :is(.sidebar,.dashboard-header,.panel,.metric-card,.content-card,.completion-modal,.modal-card,.card,.ak-hours-day,.service-card,.barber-card,.appointment-card,.appointment-row,.product-card,.customer-card,.privacy-note,.sidebar-shop,.form-card,.header-actions select,table,thead,tbody,tr,td,th,input,textarea,select,option){background:#fffdf9!important;border-color:#ded8cd!important;color:#28251f!important}
+.ak-light .app-shell :is(h1,h2,h3,h4,h5,strong,b,label,.side-link,.icon-button,.btn-outline,.muted,.sidebar-brand,.brand,.date-chip,.plan-status-strip,.mobile-nav-trigger){color:#302a21!important}
+.ak-light .app-shell :is(p,small,.side-link:not(.active)){color:#62594c}
+.ak-light .app-shell :is(.side-link.active,.side-link:hover,.icon-button,.btn-outline,.date-chip,.plan-status-strip,.shop-avatar,.mobile-nav-trigger){background:#eee5d4!important;color:#704815!important;border-color:#decdb2}
+.ak-light .app-shell :is(.btn-primary,.primary-button){background:#81551a!important;color:white!important}
+.ak-light .app-shell :is(.metric-card,.panel){box-shadow:0 3px 14px #50390b08!important}
+.ak-light .app-shell .ak-warn{color:#93430a}
+.ak-light .app-shell input::placeholder,.ak-light .app-shell textarea::placeholder{color:#797268}
+.ak-light .app-shell :is(.share-box,.settings-share,.slot,.slot-empty,.plan-card,.sidebar-bottom,.completion-grand-total,.whatsapp-connect-methods,.whatsapp-qr-panel,.whatsapp-pairing-code,.barber-shortcut-tabs,.appointment-sheet-scroll,.cut-plan-card,.cut-staff-card){background:#faf7f0!important;color:#302a21!important;border-color:var(--line)!important}
+.ak-light .app-shell .finance-bar-track{background:#e1d9cb}
+.ak-light .app-shell .ak-numbers strong,.ak-light .app-shell .ak-month strong{color:#794e17!important}
+.ak-light .app-shell .btn-primary :is(strong,span){color:white!important}
+.ak-light .app-shell .side-link.active svg{color:#875713}
+.ak-light .app-shell .slot.selected{background:#855617!important;color:white!important}
+.ak-theme{flex-shrink:0}
+@media(max-width:650px){.ak-theme{order:5}}
