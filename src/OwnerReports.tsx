@@ -10,7 +10,7 @@ export function OwnerReports({shop}:{shop:string}){
    const {data:r,error}=await supabase.functions.invoke('owner-reports',{body:{shop,action,phone,code,at_time:data?.at_time,weekday:data?.weekday,daily:data?.daily,weekly:data?.weekly,monthly:data?.monthly}})
    if(error||!r)throw Error()
    if(r.error)return say(r.error)
-   set({at_time:'08:00',weekday:1,...r});number(r.phone||'');pin('');say(r.message)
+   set({at_time:'08:00',weekday:1,...r});number(r.phone||r.suggestedPhone||'');pin('');say(r.message)
   }catch{say('Falha na conexão. Tente novamente.')}finally{wait(false)}
  }
  useEffect(()=>{void run('read')},[shop])
@@ -19,10 +19,11 @@ export function OwnerReports({shop}:{shop:string}){
  <summary style={{cursor:'pointer',fontWeight:700}}>Relatórios por WhatsApp</summary>
  <fieldset disabled={busy} style={{border:0,padding:'16px 0',display:'grid',gap:14,minWidth:0}}>
  <p>No primeiro cadastro, o BOT envia automaticamente o resumo do dia anterior às 08h de Brasília após a confirmação do WhatsApp. Para desativar, desmarque Diário e salve. Ao solicitar outro código, os envios ficam pausados.</p>
+ {!data?.phone&&data?.suggestedPhone&&<p>Usamos o telefone cadastrado na barbearia. Se mais pessoas acessam esse WhatsApp, troque por um número privado antes de confirmar.</p>}
  <label>WhatsApp do proprietário<input type="tel" placeholder="DDD e número" value={phone} onChange={e=>number(e.target.value)}/></label>
  {(!data?.verified||phone!==data.phone)?<>
  <button type="button" className="primary-button" onClick={()=>run('code')}>Receber código pelo WhatsApp</button>
- {data?.phone&&<><label>Código de 6 dígitos<input inputMode="numeric" maxLength={6} value={code} onChange={e=>pin(e.target.value)}/></label>
+ {data?.phone&&phone===data.phone&&!data.verified&&<><label>Código de 6 dígitos<input inputMode="numeric" maxLength={6} value={code} onChange={e=>pin(e.target.value)}/></label>
  <button type="button" onClick={()=>run('verify')}>Confirmar número</button></>}
  </>:<>
  <strong>WhatsApp confirmado</strong>

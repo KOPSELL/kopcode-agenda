@@ -59,7 +59,10 @@ Deno.serve(async req=>{
  const token=req.headers.get('Authorization')?.replace(/^Bearer /,'')
  if(!token||!b.shop)return reply({error:'Sessão inválida'})
  const uid=(await db.auth.getUser(token)).data.user?.id,shop=b.shop
- if(!uid||!check(await db.from('barbershops').select('id').eq('id',shop).eq('owner_id',uid).maybeSingle()))return reply({denied:true})
+ const ownerShop=uid&&check(await db.from('barbershops').select('id,phone').eq('id',shop).eq('owner_id',uid).maybeSingle())
+ if(!ownerShop)return reply({denied:true})
+ const registered=String(ownerShop.phone||'').replace(/\D/g,'').replace(/^55(?=\d{10,11}$)/,'')
+ const suggestedPhone=/^[1-9]\d9?\d{8}$/.test(registered)?'55'+registered:''
  const match={shop,uid}
  const read=async()=>check(await prefs().select('*').match(match).maybeSingle())
  let p=await read(),message=''
@@ -94,6 +97,6 @@ Deno.serve(async req=>{
  }}
  p=await read()
  const history=check(await log().select('kind,period,status,created').match(match).order('created',{ascending:false}).limit(10))
- return reply({message,history,verified:!!p?.phone&&!p.pin,phone:p?.phone,at_time:p?.at_time,weekday:p?.weekday,daily:p?.daily,weekly:p?.weekly,monthly:p?.monthly})
+ return reply({message,history,suggestedPhone,verified:!!p?.phone&&!p.pin,phone:p?.phone,at_time:p?.at_time,weekday:p?.weekday,daily:p?.daily,weekly:p?.weekly,monthly:p?.monthly})
  }catch{return reply({error:'Não foi possível concluir a operação.'})}
 })
