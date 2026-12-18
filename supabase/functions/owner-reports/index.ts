@@ -66,12 +66,19 @@ Deno.serve(async req=>{
  const match={shop,uid}
  const read=async()=>check(await prefs().select('*').match(match).maybeSingle())
  let p=await read(),message=''
+ if(b.action==='dismiss'){
+  if(!p){
+   check(await prefs().upsert({...match,prompt_done:true},{ignoreDuplicates:true}))
+  }else if(!p.prompt_done){
+   check(await prefs().update({prompt_done:true,phone:null,pin:null,daily:false,weekly:false,monthly:false}).match({...match,prompt_done:false}))
+  }
+ }
  if(b.action==='code'){
  const phone='55'+String(b.phone).replace(/\D/g,'').replace(/^55(?=\d{10,11}$)/,'')
  if(!/^55[1-9]\d9?\d{8}$/.test(phone))return reply({error:'Informe DDD e número.'})
  if(Date.parse(p?.expires)>now+240000)return reply({error:'Aguarde um minuto para pedir outro código.'})
  const pin=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000)
- check(await prefs().upsert({...match,phone,pin,expires:new Date(now+300000).toISOString(),tries:0,daily:p?.daily??true,weekly:p?.weekly??false,monthly:p?.monthly??false,at_time:p?.at_time??"08:00",weekday:p?.weekday??1}))
+ check(await prefs().upsert({...match,phone,pin,expires:new Date(now+300000).toISOString(),tries:0,prompt_done:p?.prompt_done??false,daily:p?.phone?(p.daily??true):true,weekly:p?.weekly??false,monthly:p?.monthly??false,at_time:p?.at_time??"08:00",weekday:p?.weekday??1}))
  const r=await fetch(env('EVOLUTION_API_URL').replace(/\/+$/,'')+'/message/sendText/BOT',{method:'POST',redirect:'error',headers:{apikey:env('AGENDA_REPORT_BOT_KEY'),'Content-Type':'application/json'},body:JSON.stringify({number:phone,text:'AgendaKopcode • Código para receber relatórios financeiros: '+pin+'. Válido por 5 minutos. Não compartilhe.'})})
  if(!r.ok||!(await r.json()).key?.id)return reply({error:'Falha ao enviar código. Confira o BOT.'})
  message='Código enviado. Confira seu WhatsApp.'
@@ -79,7 +86,7 @@ Deno.serve(async req=>{
  if(b.action==='verify'){
  if(!p?.pin||Date.parse(p.expires)<now||p.tries>=5)return reply({error:'Solicite um novo código.'})
  const valid=p.pin===b.code
- check(await prefs().update(valid?{pin:null}:{tries:p.tries+1}).match({...match,pin:p.pin,tries:p.tries}).select().single())
+ check(await prefs().update(valid?{pin:null,prompt_done:true}:{tries:p.tries+1}).match({...match,pin:p.pin,tries:p.tries}).select().single())
  if(!valid)return reply({error:'Código incorreto.'})
  message=p.daily?'Número confirmado. Relatório diário ativo às '+p.at_time+' (Brasília).':'Número confirmado. Preferências mantidas.'
  }
@@ -97,6 +104,6 @@ Deno.serve(async req=>{
  }}
  p=await read()
  const history=check(await log().select('kind,period,status,created').match(match).order('created',{ascending:false}).limit(10))
- return reply({message,history,suggestedPhone,verified:!!p?.phone&&!p.pin,phone:p?.phone,at_time:p?.at_time,weekday:p?.weekday,daily:p?.daily,weekly:p?.weekly,monthly:p?.monthly})
+ return reply({message,history,suggestedPhone,showPrompt:!p?.prompt_done&&(!p?.phone||!!p.pin),verified:!!p?.phone&&!p.pin,phone:p?.phone,at_time:p?.at_time,weekday:p?.weekday,daily:p?.daily,weekly:p?.weekly,monthly:p?.monthly})
  }catch{return reply({error:'Não foi possível concluir a operação.'})}
 })
