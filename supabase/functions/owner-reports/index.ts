@@ -68,7 +68,7 @@ Deno.serve(async req=>{
  if(!/^55[1-9]\d9?\d{8}$/.test(phone))return reply({error:'Informe DDD e número.'})
  if(Date.parse(p?.expires)>now+240000)return reply({error:'Aguarde um minuto para pedir outro código.'})
  const pin=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000)
- check(await prefs().upsert({...match,phone,pin,expires:new Date(now+300000).toISOString(),tries:0,daily:false,weekly:false,monthly:false}))
+ check(await prefs().upsert({...match,phone,pin,expires:new Date(now+300000).toISOString(),tries:0,daily:p?.daily??true,weekly:p?.weekly??false,monthly:p?.monthly??false,at_time:p?.at_time??"08:00",weekday:p?.weekday??1}))
  const r=await fetch(env('EVOLUTION_API_URL').replace(/\/+$/,'')+'/message/sendText/BOT',{method:'POST',redirect:'error',headers:{apikey:env('AGENDA_REPORT_BOT_KEY'),'Content-Type':'application/json'},body:JSON.stringify({number:phone,text:'AgendaKopcode • Código para receber relatórios financeiros: '+pin+'. Válido por 5 minutos. Não compartilhe.'})})
  if(!r.ok||!(await r.json()).key?.id)return reply({error:'Falha ao enviar código. Confira o BOT.'})
  message='Código enviado. Confira seu WhatsApp.'
@@ -78,7 +78,7 @@ Deno.serve(async req=>{
  const valid=p.pin===b.code
  check(await prefs().update(valid?{pin:null}:{tries:p.tries+1}).match({...match,pin:p.pin,tries:p.tries}).select().single())
  if(!valid)return reply({error:'Código incorreto.'})
- message='Número confirmado.'
+ message=p.daily?'Número confirmado. Relatório diário ativo às '+p.at_time+' (Brasília).':'Número confirmado. Preferências mantidas.'
  }
  if(['save','test'].includes(b.action)){
  if(!p?.phone||p.pin)return reply({error:'Confirme o WhatsApp primeiro.'})

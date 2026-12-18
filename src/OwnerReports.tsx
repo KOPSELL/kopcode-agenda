@@ -18,7 +18,7 @@ export function OwnerReports({shop}:{shop:string}){
  return <details className="panel" style={{marginBottom:18}}>
  <summary style={{cursor:'pointer',fontWeight:700}}>Relatórios por WhatsApp</summary>
  <fieldset disabled={busy} style={{border:0,padding:'16px 0',display:'grid',gap:14,minWidth:0}}>
- <p>O BOT da Kopcode envia os resultados financeiros somente ao número confirmado. Ao solicitar outro código, os envios ficam pausados.</p>
+ <p>No primeiro cadastro, o BOT envia automaticamente o resumo do dia anterior às 08h de Brasília após a confirmação do WhatsApp. Para desativar, desmarque Diário e salve. Ao solicitar outro código, os envios ficam pausados.</p>
  <label>WhatsApp do proprietário<input type="tel" placeholder="DDD e número" value={phone} onChange={e=>number(e.target.value)}/></label>
  {(!data?.verified||phone!==data.phone)?<>
  <button type="button" className="primary-button" onClick={()=>run('code')}>Receber código pelo WhatsApp</button>
