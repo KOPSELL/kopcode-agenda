@@ -1,0 +1,16 @@
+.ak-reward{margin-bottom:22px;display:grid;gap:12px;overflow-wrap:anywhere}
+.ak-reward h3,.ak-reward p{margin:0}
+.ak-reward p{font-size:14px;color:var(--muted);line-height:1.55}
+.ak-reward form{display:grid;gap:16px;min-width:0}
+.ak-reward-head,.ak-handoff{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.ak-reward-head b{color:var(--gold);font-size:13px}
+.ak-reward .ak-check{display:flex;align-items:center;gap:10px;margin:8px 0;cursor:pointer}
+.ak-reward .ak-check input{width:19px;height:19px;flex:none;accent-color:var(--gold)}
+.ak-award-fields{display:grid;grid-template-columns:150px 1fr;gap:14px}
+.ak-award-fields input{display:block;width:100%;margin-top:6px}
+.ak-reward summary{cursor:pointer;color:var(--gold);padding:6px 0}
+.ak-sample{padding:16px;border-radius:12px;background:var(--panel2);border-left:3px solid var(--gold)}
+.ak-sample b{display:block;margin-bottom:7px}
+.ak-handoff{padding:14px 0;border-top:1px solid var(--line)}
+.ak-reward form button{justify-self:start}
+@media(max-width:560px){.ak-award-fields{grid-template-columns:1fr}.ak-reward form button{width:100%}}
