@@ -367,6 +367,13 @@ function App() {
   const isIphoneDevice = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
+  async function hasAgendaPush(os:any){
+    const device=os.User?.PushSubscription
+    if(Notification.permission!=='granted'||!device?.optedIn||!device.id||!device.token)return false
+    const worker=await navigator.serviceWorker.getRegistration('/')
+    return Boolean(worker?.active?.scriptURL.includes('/OneSignalSDKWorker.js') && await worker.pushManager.getSubscription())
+  }
+
   const getPushStatus = () => {
     if (!('Notification' in window) || !('serviceWorker' in navigator)) {
       setNotificationPermission('unsupported')
@@ -376,7 +383,8 @@ function App() {
     const deferred = ((window as any).OneSignalDeferred = (window as any).OneSignalDeferred || [])
     deferred.push(async (OneSignal: any) => {
       try {
-        const subscribed = Boolean(OneSignal.User?.PushSubscription?.optedIn)
+        const subscribed = await hasAgendaPush(OneSignal)
+        if(!subscribed && Notification.permission==='granted')setNotificationMessage('Permissão concedida. Toque em Ativar notificações para verificar a inscrição deste aparelho.')
         const correctAccount = OneSignal.User?.externalId === session?.user?.id
         setNotificationSubscribed(subscribed && correctAccount)
         if (subscribed && !correctAccount && session?.user?.id) {
@@ -431,15 +439,20 @@ function App() {
         await OneSignal.login(session.user.id)
         if (shop?.id) await OneSignal.User.addTag('barbershop_id',shop.id)
         await OneSignal.Notifications.requestPermission()
-        if (Notification.permission === 'granted' && !OneSignal.User?.PushSubscription?.optedIn)
+        if (Notification.permission === 'granted') {
           await OneSignal.User.PushSubscription.optIn()
-        const optedIn = Boolean(OneSignal.User?.PushSubscription?.optedIn)
+          for(let attempt=0;attempt<30;attempt++){
+            if(await hasAgendaPush(OneSignal) && OneSignal.User?.externalId===session.user.id)break
+            await new Promise(resolve=>setTimeout(resolve,250))
+          }
+        }
+        const optedIn = await hasAgendaPush(OneSignal)
         const correctAccount = OneSignal.User?.externalId === session.user.id
         const linked = optedIn && correctAccount
         setNotificationSubscribed(linked)
         setNotificationPermission(Notification.permission)
         setNotificationMessage(linked
-          ? 'Notificações ativadas e vinculadas a esta conta! Novos agendamentos deste profissional serão enviados para este aparelho.'
+          ? 'Inscrição deste aparelho verificada e vinculada à conta. Confira a entrega no próximo agendamento.'
           : optedIn && !correctAccount
             ? 'O aparelho aceitou notificações, mas não foi possível confirmar o vínculo com seu usuário. Feche e abra o aplicativo e toque em Verificar status.'
             : Notification.permission === 'granted'
@@ -1774,7 +1787,7 @@ function App() {
       <strong>{notificationSubscribed?'Notificações ativadas':notificationPermission==='denied'?'Notificações bloqueadas':notificationPermission==='unsupported'?'Navegador incompatível':notificationPermission==='granted'?'Permissão concedida, inscrição pendente':'Notificações ainda não ativadas'}</strong>
     </div>
     <div className="push-activation-actions">
-      <button type="button" className="btn btn-primary" disabled={notificationBusy||notificationSubscribed||notificationPermission==='unsupported'} onClick={enablePushNotifications}>{notificationBusy?<LoaderCircle className="spin" size={16}/>:<Bell size={16}/>} {notificationBusy?'Ativando...':notificationSubscribed?'Ativadas neste aparelho':'Ativar notificações'}</button>
+      <button type="button" className="btn btn-primary" disabled={notificationBusy||notificationPermission==='unsupported'} onClick={enablePushNotifications}>{notificationBusy?<LoaderCircle className="spin" size={16}/>:<Bell size={16}/>} {notificationBusy?'Ativando...':notificationSubscribed?'Sincronizar aparelho':'Ativar notificações'}</button>
       <button type="button" className="btn btn-outline" onClick={getPushStatus}><CheckCircle2 size={16}/> Verificar status</button>
     </div>
     {notificationMessage&&<p className="push-feedback">{notificationMessage}</p>}
@@ -2025,7 +2038,7 @@ function App() {
       <strong>{notificationSubscribed?'Notificações ativadas':notificationPermission==='denied'?'Notificações bloqueadas':notificationPermission==='unsupported'?'Navegador incompatível':notificationPermission==='granted'?'Permissão concedida, inscrição pendente':'Notificações ainda não ativadas'}</strong>
     </div>
     <div className="push-activation-actions">
-      <button type="button" className="btn btn-primary" disabled={notificationBusy||notificationSubscribed||notificationPermission==='unsupported'} onClick={enablePushNotifications}>{notificationBusy?<LoaderCircle className="spin" size={16}/>:<Bell size={16}/>} {notificationBusy?'Ativando...':notificationSubscribed?'Ativadas neste aparelho':'Ativar notificações'}</button>
+      <button type="button" className="btn btn-primary" disabled={notificationBusy||notificationPermission==='unsupported'} onClick={enablePushNotifications}>{notificationBusy?<LoaderCircle className="spin" size={16}/>:<Bell size={16}/>} {notificationBusy?'Ativando...':notificationSubscribed?'Sincronizar aparelho':'Ativar notificações'}</button>
       <button type="button" className="btn btn-outline" onClick={getPushStatus}><CheckCircle2 size={16}/> Verificar status</button>
     </div>
     {notificationMessage&&<p className="push-feedback">{notificationMessage}</p>}
