@@ -314,54 +314,69 @@ function App() {
   const [notificationBusy, setNotificationBusy] = useState(false)
   const [notificationMessage, setNotificationMessage] = useState('')
 
-  // Inicializa o OneSignal apenas nas páginas internas, nunca na agenda pública.
-  useEffect(() => {
-    if (publicSlug || !session?.user?.id || !shop?.id) return
-    if ((window as any).__agendaPushInitialized) return
-    ;(window as any).__agendaPushInitialized = true
-    const deferred = ((window as any).OneSignalDeferred = (window as any).OneSignalDeferred || [])
-    deferred.push(async (OneSignal: any) => {
-      await OneSignal.init({
-        appId: '6f5236f9-abb1-41d6-ba45-99c7870e1d50',
-        serviceWorkerPath: 'OneSignalSDKWorker.js',
-        serviceWorkerParam: { scope: '/' },
-        allowLocalhostAsSecureOrigin: import.meta.env.DEV,
-        promptOptions: { slidedown: { prompts: [{ type: 'push', autoPrompt: false }] } },
-        notifyButton: { enable: false },
-      })
-    })
-  }, [publicSlug, Boolean(session?.user?.id && shop?.id)])
+  const pushSdk = useRef<any>(null)
+  const pushLock = useRef(false)
+  const pushUser = useRef<string | null>(null)
+  const pushSigningOut = useRef(false)
+  const pushAccount = !publicSlug && shop?.id ? session?.user?.id || null : null
+  pushUser.current = pushSigningOut.current ? null : pushAccount
+  const [pushReady, setPushReady] = useState(false)
+  const [lastPushTest, setLastPushTest] = useState(0)
 
-  // Cada conta autenticada recebe um identificador próprio e a tag da sua barbearia.
+  const isStandaloneApp = () => window.matchMedia('(display-mode: standalone)').matches ||
+    Boolean((navigator as Navigator & {standalone?:boolean}).standalone)
+  const isIphoneDevice = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+
+  // Initialize once and only after an authenticated staff dashboard has loaded.
+  // Keep the ready SDK so the permission request is made directly in the click handler.
   useEffect(() => {
-    if (publicSlug || !(window as any).__agendaPushInitialized) return
-    const deferred = ((window as any).OneSignalDeferred = (window as any).OneSignalDeferred || [])
-    deferred.push(async (OneSignal: any) => {
-      try {
-        if (session?.user?.id) {
-          await OneSignal.login(session.user.id)
-          if (shop?.id) await OneSignal.User.addTag('barbershop_id', shop.id)
-        } else {
-          await OneSignal.logout()
-        }
-      } catch (error) {
-        console.warn('Não foi possível sincronizar a conta com o OneSignal.', error)
-      }
+    if (!pushAccount) return
+    const browser = window as any
+    if (!browser.__agendaPushPromise) {
+      browser.__agendaPushPromise = new Promise<any>((resolve, reject) => {
+        const deferred = (browser.OneSignalDeferred = browser.OneSignalDeferred || [])
+        const timeout = window.setTimeout(() => reject(new Error('OneSignal indisponível')), 15000)
+        deferred.push(async (os: any) => {
+          try {
+            await os.init({
+              appId: '6f5236f9-abb1-41d6-ba45-99c7870e1d50',
+              serviceWorkerPath: 'OneSignalSDKWorker.js',
+              serviceWorkerParam: { scope: '/' },
+              allowLocalhostAsSecureOrigin: import.meta.env.DEV,
+              promptOptions: { slidedown: { prompts: [{ type: 'push', autoPrompt: false }] } },
+              notifyButton: { enable: false },
+            })
+            resolve(os)
+          } catch (error) { reject(error) }
+          finally { window.clearTimeout(timeout) }
+        })
+      })
+    }
+    let alive = true
+    browser.__agendaPushPromise.then((os: any) => {
+      if (alive) { pushSdk.current = os; setPushReady(true) }
+    }).catch(() => {
+      if (alive) setNotificationMessage('Não foi possível carregar o serviço de notificações. Atualize o aplicativo e tente novamente.')
     })
-  }, [publicSlug, session?.user?.id, shop?.id])
+    return () => { alive = false }
+  }, [Boolean(pushAccount)])
 
   const handleSignOut = async () => {
     setBusy(true)
-    // Remove a identidade do OneSignal antes de mudar a conta neste aparelho.
-    // Evita que o iPhone do barbeiro continue identificado como proprietário.
-    if ((window as any).__agendaPushInitialized) {
-      const deferred = ((window as any).OneSignalDeferred = (window as any).OneSignalDeferred || [])
-      deferred.push(async (OneSignal: any) => {
-        try { await OneSignal.logout() } catch (error) { console.warn('Falha ao desvincular OneSignal no logout.',error) }
-      })
+    // Invalidate any pending check before detaching this device from the account.
+    pushSigningOut.current = true
+    pushUser.current = null
+    setNotificationSubscribed(false)
+    if (pushSdk.current) {
+      try {
+        await Promise.race([pushSdk.current.logout(), new Promise((_,reject)=>setTimeout(()=>reject(new Error('Tempo limite')),5000))])
+      } catch (error) { console.warn('Falha ao desvincular notificações.',error) }
     }
     const { error: signOutError } = await supabase.auth.signOut()
     if (signOutError) {
+      pushSigningOut.current = false
+      pushUser.current = pushAccount
       setError(friendlyError(signOutError, 'Não foi possível sair da conta. Tente novamente.'))
       setBusy(false)
       return
@@ -370,14 +385,9 @@ function App() {
     setShop(null)
     setBarberProfile(null)
     setMobileNav(false)
+    pushSigningOut.current = false
     setBusy(false)
   }
-
-  const isStandaloneApp = () => window.matchMedia('(display-mode: standalone)').matches ||
-    Boolean((navigator as Navigator & {standalone?:boolean}).standalone)
-
-  const isIphoneDevice = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
   async function hasAgendaPush(os:any){
     const device=os.User?.PushSubscription
@@ -386,96 +396,120 @@ function App() {
     return Boolean(worker?.active?.scriptURL.includes('/OneSignalSDKWorker.js') && await worker.pushManager.getSubscription())
   }
 
-  const getPushStatus = () => {
+  const providerMessage = (reason?: string) => ({
+    account_not_linked: 'O OneSignal ainda não reconhece este aparelho na sua conta. Toque em Ativar notificações para sincronizar novamente.',
+    subscription_pending: 'A inscrição do aparelho ainda não foi concluída. Verifique as permissões e tente ativar novamente.',
+    disabled_by_shop: 'As notificações deste profissional estão desativadas pela barbearia.',
+    provider_unavailable: 'Não foi possível consultar o serviço de notificações agora. Tente verificar novamente.',
+    test_rejected: 'O serviço recusou a notificação de teste. Sincronize o aparelho e tente novamente.',
+  } as Record<string,string>)[reason || ''] || 'Não foi possível confirmar o vínculo deste aparelho. Tente novamente.'
+
+  const checkPushServer = async (os:any, action: 'status' | 'test' = 'status') => {
+    const { data, error } = await supabase.functions.invoke('onesignal-new-appointment', {
+      body: { action, subscription_id: os.User?.PushSubscription?.id },
+    })
+    if (error) throw error
+    return data as { verified: boolean; reason?: string; testAccepted?: boolean }
+  }
+
+  const runPushCheck = async (action: 'status' | 'activate' | 'test') => {
+    if (!pushAccount || pushUser.current !== pushAccount || pushLock.current) return
     if (!('Notification' in window) || !('serviceWorker' in navigator)) {
       setNotificationPermission('unsupported')
       return
     }
     setNotificationPermission(Notification.permission)
-    const deferred = ((window as any).OneSignalDeferred = (window as any).OneSignalDeferred || [])
-    deferred.push(async (OneSignal: any) => {
-      try {
-        const subscribed = await hasAgendaPush(OneSignal)
-        if(!subscribed && Notification.permission==='granted')setNotificationMessage('Permissão concedida. Toque em Ativar notificações para verificar a inscrição deste aparelho.')
-        const correctAccount = OneSignal.User?.externalId === session?.user?.id
-        setNotificationSubscribed(subscribed && correctAccount)
-        if (subscribed && !correctAccount && session?.user?.id) {
-          await OneSignal.login(session.user.id)
-          if (shop?.id) await OneSignal.User.addTag('barbershop_id',shop.id)
-          const synced = OneSignal.User?.externalId === session.user.id
-          setNotificationSubscribed(subscribed && synced)
-          if (!synced) setNotificationMessage('As notificações estão permitidas, mas este aparelho ainda não está vinculado à sua conta. Feche e abra o aplicativo e verifique novamente.')
-        }
-      } catch { setNotificationSubscribed(false) }
-    })
-  }
-
-  useEffect(() => {
-    if (!session?.user?.id || !shop?.id || publicSlug) return
-    setNotificationDevice(isIphoneDevice() ? 'iphone' : 'android')
-    getPushStatus()
-    const onFocus = () => getPushStatus()
-    const onVisibility = () => { if (!document.hidden) getPushStatus() }
-    window.addEventListener('focus', onFocus)
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      window.removeEventListener('focus', onFocus)
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [session?.user?.id, shop?.id, publicSlug])
-
-  const enablePushNotifications = () => {
-    if (publicSlug || !session?.user?.id || !shop?.id || notificationBusy) return
-    setNotificationMessage('')
-    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
-      setNotificationPermission('unsupported')
-      setNotificationMessage('Este navegador não suporta notificações da agenda. Use Safari no iPhone ou Chrome no Android.')
-      return
-    }
     if (isIphoneDevice() && !isStandaloneApp()) {
-      setNotificationMessage('No iPhone, primeiro adicione o AgendaKopcode à Tela de Início pelo Safari e abra o ícone instalado. Depois toque em Ativar notificações aqui.')
       setNotificationDevice('iphone')
+      setNotificationSubscribed(false)
+      setNotificationMessage('No iPhone, adicione o AgendaKopcode à Tela de Início pelo Safari e abra o ícone instalado antes de ativar.')
       return
     }
     if (Notification.permission === 'denied') {
-      setNotificationPermission('denied')
-      setNotificationMessage('As notificações estão bloqueadas. Libere nas configurações de notificações do aparelho e volte para verificar.')
+      setNotificationSubscribed(false)
+      setNotificationMessage('Libere as notificações nos ajustes do aparelho e volte para verificar.')
       return
     }
+    const os = pushSdk.current
+    if (!os) { setNotificationMessage('Aguarde o carregamento das notificações e tente novamente.'); return }
+    const current = () => pushUser.current === pushAccount
+    pushLock.current = true
     setNotificationBusy(true)
-    const deferred = ((window as any).OneSignalDeferred = (window as any).OneSignalDeferred || [])
-    deferred.push(async (OneSignal: any) => {
-      try {
-        // A permissão do navegador sozinha não identifica o barbeiro: vincule primeiro
-        // esta inscrição ao usuário Supabase autenticado, inclusive em celulares compartilhados.
-        await OneSignal.login(session.user.id)
-        if (shop?.id) await OneSignal.User.addTag('barbershop_id',shop.id)
-        await OneSignal.Notifications.requestPermission()
-        if (Notification.permission === 'granted') {
-          await OneSignal.User.PushSubscription.optIn()
-          for(let attempt=0;attempt<30;attempt++){
-            if(await hasAgendaPush(OneSignal) && OneSignal.User?.externalId===session.user.id)break
-            await new Promise(resolve=>setTimeout(resolve,250))
+    setNotificationMessage('')
+    try {
+      // Request permission immediately on the user gesture (required by iOS).
+      if (action === 'activate' && Notification.permission !== 'granted') await os.Notifications.requestPermission()
+      if (!current()) return
+      await os.login(pushAccount)
+      if (!current()) return
+      if (action === 'activate' && Notification.permission === 'granted') await os.User.PushSubscription.optIn()
+      if (!current()) return
+      if (Notification.permission !== 'granted') {
+        setNotificationSubscribed(false)
+        setNotificationMessage('Permita as notificações para receber novos agendamentos.')
+        return
+      }
+      let result: { verified: boolean; reason?: string; testAccepted?: boolean } = { verified: false, reason: 'subscription_pending' }
+      const tries = action === 'activate' ? 8 : 1
+      let relinked = false
+      for (let attempt=0; attempt<tries; attempt++) {
+        if (!current()) return
+        if (await hasAgendaPush(os) && os.User?.externalId === pushAccount) {
+          result = await checkPushServer(os, action === 'test' ? 'test' : 'status')
+          if (!current()) return
+          if (result.verified || ['disabled_by_shop','provider_unavailable','test_rejected'].includes(result.reason || '')) break
+          // A stale local login can look correct even when OneSignal lost the alias.
+          // Explicit activation rebuilds the association once, never prompts on its own.
+          if (action === 'activate' && !relinked && result.reason === 'account_not_linked') {
+            relinked = true
+            await os.logout()
+            if (!current()) return
+            await os.login(pushAccount)
+            if (!current()) return
+            await os.User.PushSubscription.optIn()
           }
         }
-        const optedIn = await hasAgendaPush(OneSignal)
-        const correctAccount = OneSignal.User?.externalId === session.user.id
-        const linked = optedIn && correctAccount
-        setNotificationSubscribed(linked)
-        setNotificationPermission(Notification.permission)
-        setNotificationMessage(linked
-          ? 'Inscrição deste aparelho verificada e vinculada à conta. Confira a entrega no próximo agendamento.'
-          : optedIn && !correctAccount
-            ? 'O aparelho aceitou notificações, mas não foi possível confirmar o vínculo com seu usuário. Feche e abra o aplicativo e toque em Verificar status.'
-            : Notification.permission === 'granted'
-              ? 'O aparelho autorizou notificações, mas a inscrição ainda não foi concluída. Atualize a página e tente novamente.'
-              : 'Permissão não concedida. Confira o tutorial abaixo e tente novamente.')
-      } catch (error) {
-        console.warn('Falha ao ativar notificações',error)
-        setNotificationMessage('Não foi possível concluir a ativação. Verifique a conexão e siga o passo a passo abaixo.')
-      } finally { setNotificationBusy(false) }
-    })
+        if (attempt < tries-1) await new Promise(resolve=>setTimeout(resolve,850))
+      }
+      if (!current()) return
+      setNotificationSubscribed(result.verified === true)
+      if (action === 'test' && result.testAccepted) {
+        setLastPushTest(Date.now())
+        setNotificationMessage('Teste aceito pelo OneSignal! Confira se o alerta chegou neste aparelho. Se não chegar, revise os ajustes e o modo Foco.')
+      } else if (action === 'test' || !result.verified) setNotificationMessage(providerMessage(result.reason))
+      else if (action === 'activate') setNotificationMessage('Aparelho confirmado no OneSignal. Envie uma notificação de teste para conferir a entrega.')
+    } catch (error) {
+      console.warn('Falha ao verificar notificações',error)
+      if (current()) {
+        setNotificationSubscribed(false)
+        setNotificationMessage('Não foi possível confirmar as notificações. Verifique a conexão e tente novamente.')
+      }
+    } finally {
+      pushLock.current = false
+      setNotificationBusy(false)
+      if (current()) setNotificationPermission(Notification.permission)
+    }
   }
+
+  const getPushStatus = () => { void runPushCheck('status') }
+  const enablePushNotifications = () => { void runPushCheck('activate') }
+  const sendPushTest = () => {
+    if (Date.now()-lastPushTest<120000) { setNotificationMessage('Aguarde dois minutos para enviar outro teste.'); return }
+    void runPushCheck('test')
+  }
+
+  useEffect(() => {
+    setNotificationSubscribed(false)
+    if (!pushAccount) return
+    setNotificationDevice(isIphoneDevice() ? 'iphone' : 'android')
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) { setNotificationPermission('unsupported'); return }
+    setNotificationPermission(Notification.permission)
+    if (!pushReady) return
+    getPushStatus()
+    const onVisibility = () => { if (!document.hidden) getPushStatus() }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [pushAccount, pushReady])
 
   useEffect(() => {
     if (publicSlug) {
@@ -1796,11 +1830,12 @@ function App() {
     <div className="push-activation-heading"><div className="push-activation-icon"><Bell size={24}/></div><div><h3>Ativar notificações neste aparelho</h3><p>Essa configuração é individual. Cada barbeiro deve ativar no próprio celular, usando seu login.</p></div></div>
     <div className="push-status-line" role="status">
       <span className={'push-status-dot '+(notificationSubscribed?'is-on':notificationPermission==='denied'?'is-off':'')}/>
-      <strong>{notificationSubscribed?'Notificações ativadas':notificationPermission==='denied'?'Notificações bloqueadas':notificationPermission==='unsupported'?'Navegador incompatível':notificationPermission==='granted'?'Permissão concedida, inscrição pendente':'Notificações ainda não ativadas'}</strong>
+      <strong>{notificationSubscribed?'Aparelho vinculado ao OneSignal':notificationPermission==='denied'?'Notificações bloqueadas':notificationPermission==='unsupported'?'Navegador incompatível':notificationPermission==='granted'?'Permissão concedida, inscrição pendente':'Notificações ainda não ativadas'}</strong>
     </div>
     <div className="push-activation-actions">
-      <button type="button" className="btn btn-primary" disabled={notificationBusy||notificationPermission==='unsupported'} onClick={enablePushNotifications}>{notificationBusy?<LoaderCircle className="spin" size={16}/>:<Bell size={16}/>} {notificationBusy?'Ativando...':notificationSubscribed?'Sincronizar aparelho':'Ativar notificações'}</button>
-      <button type="button" className="btn btn-outline" onClick={getPushStatus}><CheckCircle2 size={16}/> Verificar status</button>
+      <button type="button" className="btn btn-primary" disabled={notificationBusy||!pushReady||notificationPermission==='unsupported'} onClick={enablePushNotifications}>{notificationBusy?<LoaderCircle className="spin" size={16}/>:<Bell size={16}/>} {notificationBusy?'Ativando...':notificationSubscribed?'Sincronizar aparelho':'Ativar notificações'}</button>
+      <button type="button" className="btn btn-outline" disabled={notificationBusy||!pushReady} onClick={getPushStatus}><CheckCircle2 size={16}/> Verificar status</button>
+      <button type="button" className="btn btn-outline" disabled={!notificationSubscribed||notificationBusy} onClick={sendPushTest}><Bell size={16}/> Enviar notificação de teste</button>
     </div>
     {notificationMessage&&<p className="push-feedback">{notificationMessage}</p>}
     {isIphoneDevice()&&!isStandaloneApp()&&<p className="push-important"><AlertTriangle size={17}/> No iPhone, primeiro abra o AgendaKopcode pelo ícone da Tela de Início. O Safari aberto em uma aba não consegue receber os alertas push deste aplicativo.</p>}
@@ -1833,7 +1868,7 @@ function App() {
       </ol>
       <a href="https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=pt-BR" target="_blank" rel="noopener noreferrer" className="push-guide-official">Ver tutorial oficial do Chrome <ExternalLink size={14}/></a>
     </div>}
-    <div className="push-final-help"><HelpCircle size={18}/><div><strong>Não recebeu nenhuma notificação?</strong><p>O botão ativa este aparelho. As mensagens chegam apenas quando um evento do sistema é enviado ao seu usuário. Permitir notificações não dispara uma mensagem de teste automaticamente. Se trocou de celular ou reinstalou o app, ative novamente.</p></div></div>
+    <div className="push-final-help"><HelpCircle size={18}/><div><strong>Não recebeu nenhuma notificação?</strong><p>O botão ativa este aparelho. As mensagens chegam apenas quando um evento do sistema é enviado ao seu usuário. Após vincular o aparelho, use Enviar notificação de teste. Se trocou de celular ou reinstalou o app, ative novamente.</p></div></div>
   </section>
 </section>:<section className="content-section"><WeekBrief shop={shop.id} key={shop.id}/><div className="welcome-row"><div><h2>Seu painel de desempenho</h2><p>Você tem acesso somente aos seus atendimentos e à sua comissão.</p></div><span className="date-chip"><CalendarDays size={16} /> {new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full' }).format(new Date())}</span></div>
         <div className="metric-grid">
@@ -1934,7 +1969,7 @@ function App() {
         </form>
       </section>
     </div>}
-    {tab === 'barbers' && <section className="content-section"><div className="page-intro"><div><h2>Profissionais</h2><p>Cadastre a equipe, defina a comissão individual e acompanhe o valor calculado sobre os serviços concluídos no mês selecionado em Contabilidade.</p></div></div><section className="panel"><h3>Adicionar profissional</h3><form className="inline-form barber-create-form" onSubmit={addBarber}><input required value={newBarberName} onChange={e => setNewBarberName(e.target.value)} placeholder="Nome do profissional" /><label>Comissão (%)<input aria-label="Comissão do novo profissional" type="number" min="0" max="100" step="0.5" value={newBarberCommission} onChange={e => setNewBarberCommission(e.target.value)} /></label><button className="btn btn-primary" disabled={busy}><Plus size={16} /> Adicionar</button></form><div className="manage-list">{barbers.map(b => { const completed = appointments.filter(a => a.status === 'completed' && a.barber_id === b.id && localDate(new Date(a.starts_at)).slice(0, 7) === accountingMonth); const base = completed.reduce((sum, a) => sum + Math.max(0, Number(a.price_at_booking ?? services.find(s => s.id === a.service_id)?.price ?? 0) - Number(a.discount_amount || 0)), 0); const commission = base * Number(b.commission_percent || 0) / 100; return <div className="manage-row barber-commission-row" key={b.id}><span className="manage-avatar">{b.photo_url ? <img className="mini-photo" src={b.photo_url} alt={b.name} /> : <Scissors size={17} />}</span><div className="manage-main"><strong>{b.name}</strong><small>{b.active ? 'Visível na agenda pública' : 'Inativo — não recebe reservas'}</small><small>Serviços concluídos: {money(base)} · Comissão calculada: {money(commission)}</small><label className="photo-upload"><ImagePlus size={14} /> {b.photo_url ? 'Trocar foto' : 'Adicionar foto'}<input type="file" accept="image/*" onChange={e => { void updateProfilePhoto('barbers', b, e.target.files?.[0]); e.currentTarget.value = '' }} /></label></div><div className="barber-commission-control"><label>Comissão (%)<input aria-label={'Comissão de ' + b.name} type="number" min="0" max="100" step="0.5" defaultValue={b.commission_percent ?? 0} onBlur={e => { if (Number(e.currentTarget.value) !== Number(b.commission_percent || 0)) void saveCommission(b, e.currentTarget.value) }} /></label><strong>{Number(b.commission_percent || 0)}% = {money(commission)}</strong><small>Sobre {money(base)} em serviços</small>{b.user_id ? <small className="status-pill status-completed">Acesso individual ativo</small> : <form className="form-stack" onSubmit={e => createBarberAccess(e, b)}><label>E-mail de acesso<input type="email" required value={barberEmail} onChange={e => setBarberEmail(e.target.value)} placeholder="profissional@email.com" /></label><label>Senha inicial<input type="password" required minLength={8} value={barberPassword} onChange={e => setBarberPassword(e.target.value)} placeholder="Mínimo de 8 caracteres" /></label><button className="btn btn-outline btn-sm" disabled={busy}><ShieldCheck size={14} /> Criar acesso do barbeiro</button></form>}</div><button className={b.active ? 'btn btn-outline btn-sm' : 'btn btn-primary btn-sm'} onClick={() => toggleActive('barbers', b)}>{b.active ? 'Desativar' : 'Ativar'}</button></div>})}{barbers.length === 0 && <div className="empty-state"><Users size={28} /><p>Nenhum profissional cadastrado ainda.</p></div>}</div>{barberLoginLink && <div className="alert alert-success">Link do painel do profissional: <a href={barberLoginLink}>{barberLoginLink}</a></div>}</section></section>}
+    {tab === 'barbers' && <section className="content-section"><div className="page-intro"><div><h2>Profissionais</h2><p>Cadastre a equipe, defina a comissão individual e acompanhe o valor calculado sobre os serviços concluídos no mês selecionado em Contabilidade.</p></div></div><section className="panel"><h3>Adicionar profissional</h3><form className="inline-form barber-create-form" onSubmit={addBarber}><input required value={newBarberName} onChange={e => setNewBarberName(e.target.value)} placeholder="Nome do profissional" /><label>Comissão (%)<input aria-label="Comissão do novo profissional" type="number" min="0" max="100" step="0.5" value={newBarberCommission} onChange={e => setNewBarberCommission(e.target.value)} /></label><button className="btn btn-primary" disabled={busy}><Plus size={16} /> Adicionar</button></form><div className="manage-list">{barbers.map(b => { const completed = appointments.filter(a => a.status === 'completed' && a.barber_id === b.id && localDate(new Date(a.starts_at)).slice(0, 7) === accountingMonth); const base = completed.reduce((sum, a) => sum + Math.max(0, Number(a.price_at_booking ?? services.find(s => s.id === a.service_id)?.price ?? 0) - Number(a.discount_amount || 0)), 0); const commission = base * Number(b.commission_percent || 0) / 100; return <div className="manage-row barber-commission-row" key={b.id}><span className="manage-avatar">{b.photo_url ? <img className="mini-photo" src={b.photo_url} alt={b.name} /> : <Scissors size={17} />}</span><div className="manage-main"><strong>{b.name}</strong><small>{b.active ? 'Visível na agenda pública' : 'Inativo — não recebe reservas'}</small><small>Serviços concluídos: {money(base)} · Comissão calculada: {money(commission)}</small><label className="photo-upload"><ImagePlus size={14} /> {b.photo_url ? 'Trocar foto' : 'Adicionar foto'}<input type="file" accept="image/*" onChange={e => { void updateProfilePhoto('barbers', b, e.target.files?.[0]); e.currentTarget.value = '' }} /></label></div><div className="barber-commission-control"><label>Comissão (%)<input aria-label={'Comissão de ' + b.name} type="number" min="0" max="100" step="0.5" defaultValue={b.commission_percent ?? 0} onBlur={e => { if (Number(e.currentTarget.value) !== Number(b.commission_percent || 0)) void saveCommission(b, e.currentTarget.value) }} /></label><strong>{Number(b.commission_percent || 0)}% = {money(commission)}</strong><small>Sobre {money(base)} em serviços</small>{b.user_id ? <small className="status-pill status-completed">Login individual criado</small> : <form className="form-stack" onSubmit={e => createBarberAccess(e, b)}><label>E-mail de acesso<input type="email" required value={barberEmail} onChange={e => setBarberEmail(e.target.value)} placeholder="profissional@email.com" /></label><label>Senha inicial<input type="password" required minLength={8} value={barberPassword} onChange={e => setBarberPassword(e.target.value)} placeholder="Mínimo de 8 caracteres" /></label><button className="btn btn-outline btn-sm" disabled={busy}><ShieldCheck size={14} /> Criar acesso do barbeiro</button></form>}</div><button className={b.active ? 'btn btn-outline btn-sm' : 'btn btn-primary btn-sm'} onClick={() => toggleActive('barbers', b)}>{b.active ? 'Desativar' : 'Ativar'}</button></div>})}{barbers.length === 0 && <div className="empty-state"><Users size={28} /><p>Nenhum profissional cadastrado ainda.</p></div>}</div>{barberLoginLink && <div className="alert alert-success">Link do painel do profissional: <a href={barberLoginLink}>{barberLoginLink}</a></div>}</section></section>}
     {tab === 'services' && <section className="content-section"><div className="page-intro"><div><h2>Serviços e preços</h2><p>Defina o que seus clientes podem reservar.</p></div></div><section className="panel"><h3>Adicionar serviço</h3><form className="service-form" onSubmit={addService}><label>Nome do serviço<input required value={newServiceName} onChange={e => setNewServiceName(e.target.value)} placeholder="Ex.: Corte tradicional" /></label><label>Preço (R$)<input required type="number" min="0" step="0.01" value={newServicePrice} onChange={e => setNewServicePrice(e.target.value)} /></label><label>Duração<select value={newServiceDuration} onChange={e => setNewServiceDuration(e.target.value)}>{[10,15,20,30,40,45,60,75,90,120].map(n => <option key={n} value={n}>{n} minutos</option>)}</select></label><button className="btn btn-primary" disabled={busy}><Plus size={16} /> Cadastrar serviço</button></form><div className="manage-list">{services.map(s => <div className="manage-row" key={s.id}><span className="manage-avatar">{s.photo_url ? <img className="mini-photo" src={s.photo_url} alt={s.name} /> : <Scissors size={17} />}</span><div className="manage-main"><strong>{s.name}</strong><small>{s.duration_minutes} minutos · {money(s.price)} · {s.active ? 'Ativo' : 'Inativo'}</small><label className="photo-upload"><ImagePlus size={14} /> {s.photo_url ? 'Trocar foto' : 'Adicionar foto'}<input type="file" accept="image/*" onChange={e => { void updateProfilePhoto('services', s, e.target.files?.[0]); e.currentTarget.value = '' }} /></label></div><button className={s.active ? 'btn btn-outline btn-sm' : 'btn btn-primary btn-sm'} onClick={() => toggleActive('services', s)}>{s.active ? 'Desativar' : 'Ativar'}</button></div>)}{services.length === 0 && <div className="empty-state"><Scissors size={28} /><p>Nenhum serviço cadastrado ainda.</p></div>}</div></section></section>}
     {tab === 'products' && <section className="content-section"><div className="page-intro"><div><h2>Produtos e estoque</h2><p>Organize categorias, cadastre produtos e registre vendas com baixa automática do estoque.</p></div>{lowStockProducts.length > 0 ? <span className="date-chip"><Package size={16} /> {lowStockProducts.length} produto(s) com estoque baixo</span> : <span className="date-chip"><Package size={16} /> {products.length} produto(s) cadastrados</span>}</div><div className="content-grid"><section className="panel"><h3>Nova categoria</h3><form className="inline-form" onSubmit={addCategory}><input required value={newCategoryName} onChange={e => setNewCategoryName(e.target.value)} placeholder="Ex.: Pomadas, shampoos, bebidas" /><button className="btn btn-primary" disabled={busy}><Plus size={16} /> Criar</button></form><div className="manage-list">{productCategories.map(category => <div className="manage-row" key={category.id}><span className="manage-avatar"><Tags size={17} /></span><div className="manage-main"><strong>{category.name}</strong><small>{products.filter(p => p.category_id === category.id).length} produto(s)</small></div></div>)}</div></section><section className="panel"><h3>Cadastrar produto</h3><form className="form-stack" onSubmit={addProduct}><label>Nome do produto<input required value={newProductName} onChange={e => setNewProductName(e.target.value)} placeholder="Ex.: Pomada modeladora" /></label><label>Categoria<select value={newProductCategory} onChange={e => setNewProductCategory(e.target.value)}><option value="">Sem categoria</option>{productCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="service-form"><label>Preço de venda<input type="number" min="0" step="0.01" value={newProductPrice} onChange={e => setNewProductPrice(e.target.value)} /></label><label>Custo<input type="number" min="0" step="0.01" value={newProductCost} onChange={e => setNewProductCost(e.target.value)} /></label><label>Estoque inicial<input type="number" min="0" step="1" value={newProductStock} onChange={e => setNewProductStock(e.target.value)} /></label><label>Alerta de estoque baixo<input type="number" min="0" step="1" value={newProductMinStock} onChange={e => setNewProductMinStock(e.target.value)} /></label></div><button className="btn btn-primary" disabled={busy}><Plus size={16} /> Salvar produto</button></form></section></div><section className="panel"><div className="panel-title"><div><h3>Produtos cadastrados</h3><p>Itens com estoque baixo aparecem destacados.</p></div><Package /></div><div className="manage-list">{products.map(p => <div className="manage-row" key={p.id}><span className="manage-avatar"><Package size={17} /></span><div className="manage-main"><strong>{p.name}</strong><small>{productCategories.find(c => c.id === p.category_id)?.name || 'Sem categoria'} · {money(p.price)} · Custo {money(p.cost_price)}</small></div><label className="stock-field">Estoque<input aria-label={'Estoque de ' + p.name} type="number" min="0" step="1" defaultValue={p.stock_quantity} onBlur={e => { if (Number(e.currentTarget.value) !== p.stock_quantity) void saveProductStock(p, e.currentTarget.value) }} /></label><span className={p.stock_quantity <= p.min_stock ? 'status-pill status-pending' : 'status-pill status-completed'}>{p.stock_quantity <= p.min_stock ? 'Estoque baixo' : 'Em estoque'}</span></div>)}{products.length === 0 && <div className="empty-state"><Package size={28} /><p>Cadastre sua primeira categoria e produto.</p></div>}</div></section><section className="panel"><h3>Registrar venda de produto</h3><form className="service-form" onSubmit={registerSale}><label>Produto<select required value={saleProductId} onChange={e => setSaleProductId(e.target.value)}><option value="">Selecione</option>{products.filter(p => p.active && p.stock_quantity > 0).map(p => <option key={p.id} value={p.id}>{p.name} · {money(p.price)} · estoque {p.stock_quantity}</option>)}</select></label><label>Quantidade<input type="number" min="1" step="1" value={saleQuantity} onChange={e => setSaleQuantity(e.target.value)} /></label><button className="btn btn-primary" disabled={busy || !saleProductId}><ReceiptText size={16} /> Registrar venda</button></form></section></section>}
     {tab === 'accounting' && <section className="content-section"><div className="page-intro"><div><h2>{isPaidPlan?'Gestão financeira':'Faturamento'}</h2><p>{isPaidPlan?'Análise de receitas, custos, despesas, comissões e lucro.':'Acompanhe o faturamento dos atendimentos concluídos. O controle de custos e despesas começa no Intermediário.'}</p></div><label className="date-filter">Competência<input type="month" value={accountingMonth} onChange={e=>setAccountingMonth(e.target.value)}/></label></div><WeekBrief shop={shop.id} key={shop.id}/><div className="ak-month"><div>Faturamento do mês<strong>{money(serviceRevenue+productRevenue+cutMonthRevenue)}</strong></div><div>Atendimentos concluídos<strong>{monthAppointments.length}</strong></div>{isPaidPlan&&<div>Resultado estimado<strong>{money(estimatedProfit)}</strong></div>}</div><details className="ak-breakdown"><summary>Detalhar receitas e custos do mês</summary><div className="metric-grid"><article className="metric-card"><div><span>Serviços concluídos</span><CalendarCheck size={18}/></div><strong>{money(serviceRevenue)}</strong><small>{monthAppointments.length} atendimento(s)</small></article><article className="metric-card"><div><span>Venda de produtos</span><Package size={18}/></div><strong>{money(productRevenue)}</strong><small>{monthSales.length} venda(s)</small></article><article className="metric-card"><div><span>Assinaturas recebidas</span><CalendarCheck size={18}/></div><strong>{money(cutMonthRevenue)}</strong><small>{cutMonthPaid.length} mensalidade(s) confirmada(s)</small></article><article className="metric-card"><div><span>Assinaturas vigentes</span><Users size={18}/></div><strong>{cutActiveTotal}</strong><small>Planos ativos neste momento</small></article>{isPaidPlan&&<><article className="metric-card"><div><span>Comissões</span><Users size={18}/></div><strong>{money(commissionTotal)}</strong><small>Calculadas por profissional</small></article><article className="metric-card"><div><span>Despesas</span><TrendingUp size={18}/></div><strong>{money(expenseTotal)}</strong><small>Custos de produtos: {money(productCostTotal)}</small></article></>}</div></details>{isPaidPlan?<><div className="finance-chart-grid"><section className="panel"><h3>Receitas x despesas</h3><p className="muted">Comparativo da competência selecionada.</p><div className="finance-bars"><div><span>Faturamento</span><div className="finance-bar-track"><i style={{width:`${Math.min(100,(serviceRevenue+productRevenue+cutMonthRevenue)/Math.max(1,serviceRevenue+productRevenue+cutMonthRevenue,expenseTotal+productCostTotal+commissionTotal)*100)}%`}}/></div><strong>{money(serviceRevenue+productRevenue+cutMonthRevenue)}</strong></div><div><span>Despesas, custos e comissões</span><div className="finance-bar-track expense"><i style={{width:`${Math.min(100,(expenseTotal+productCostTotal+commissionTotal)/Math.max(1,serviceRevenue+productRevenue+cutMonthRevenue,expenseTotal+productCostTotal+commissionTotal)*100)}%`}}/></div><strong>{money(expenseTotal+productCostTotal+commissionTotal)}</strong></div></div></section><section className="panel profit-panel"><span className="eyebrow">LUCRO ESTIMADO</span><strong>{money(estimatedProfit)}</strong><p>{estimatedProfit>=0?'Resultado positivo nesta competência.':'Atenção: os custos superaram as receitas.'}</p><small>Receitas menos despesas, custo dos produtos e comissões.</small></section></div><section className="panel"><div className="panel-title"><div><h3>Indicadores e oportunidades</h3><p>Dados para orientar decisões e melhorar a rentabilidade.</p></div><TrendingUp/></div><div className="appointment-report-grid"><div><small>Serviço mais realizado</small><strong>{topService?.name||'—'}</strong><span>{topService?.total||0} conclusão(ões) no histórico</span></div><div><small>Ticket médio</small><strong>{money(monthAppointments.length?serviceRevenue/monthAppointments.length:0)}</strong><span>Valor líquido por atendimento</span></div><div><small>Ritmo de atendimentos</small><strong>{morningCompleted} manhã · {afternoonCompleted} tarde</strong><span>Concluídos nesta competência</span></div></div><p className="finance-advice">{topService?.name? `O serviço ${topService.name} é o mais realizado. Destaque-o na agenda e nas divulgações.`:'Registre mais atendimentos para identificar os serviços de maior procura.'} {estimatedProfit<0?'Revise despesas recorrentes e custos de materiais para recuperar a margem.':'Acompanhe os custos fixos e incentive a venda de produtos com boa margem.'}</p><div className="expense-breakdown"><h4>Despesas por categoria</h4>{expenseBreakdown.map(item=><div className="expense-category-row" key={item.category}><span>{item.category}</span><div className="finance-bar-track expense"><i style={{width:`${Math.min(100,item.amount/Math.max(1,expenseTotal)*100)}%`}}/></div><strong>{money(item.amount)}</strong></div>)}{expenseBreakdown.length===0&&<p className="muted">Registre despesas para visualizar a distribuição dos gastos.</p>}</div></section><section className="panel"><div className="panel-title"><div><h3>Equipe e comissões</h3><p>Valores calculados sobre os serviços concluídos.</p></div><Users/></div><div className="manage-list">{barbers.map(b=>{const total=monthAppointments.filter(a=>a.barber_id===b.id).reduce((sum,a)=>sum+Math.max(0,Number(a.price_at_booking??services.find(s=>s.id===a.service_id)?.price??0)-Number(a.discount_amount||0)),0);const commission=total*Number(b.commission_percent||0)/100;return <div className="manage-row" key={b.id}><span className="manage-avatar"><Users size={17}/></span><div className="manage-main"><strong>{b.name}</strong><small>Faturamento: {money(total)} · Comissão: {money(commission)}</small></div><label className="commission-field">Comissão %<input type="number" min="0" max="100" step="0.5" defaultValue={b.commission_percent||0} onBlur={e=>{if(Number(e.currentTarget.value)!==Number(b.commission_percent||0))void saveCommission(b,e.currentTarget.value)}}/></label></div>})}</div></section><div className="content-grid accounting-lower"><section className="panel"><h3>Registrar despesa</h3><form className="form-stack" onSubmit={addExpense}><label>Descrição<input required value={expenseDescription} onChange={e=>setExpenseDescription(e.target.value)} placeholder="Ex.: aluguel, energia, materiais"/></label><div className="service-form"><label>Categoria<select value={expenseCategory} onChange={e=>setExpenseCategory(e.target.value)}>{['Geral','Aluguel','Água e energia','Produtos e materiais','Salários e comissões','Marketing','Manutenção','Impostos','Outros'].map(v=><option key={v}>{v}</option>)}</select></label><label>Valor<input required type="number" min="0.01" step="0.01" value={expenseAmount} onChange={e=>setExpenseAmount(e.target.value)}/></label><label>Data<input type="date" value={expenseDate} onChange={e=>setExpenseDate(e.target.value)}/></label></div><button className="btn btn-primary" disabled={busy}><Plus size={16}/> Lançar despesa</button></form></section><section className="panel"><h3>Despesas da competência</h3><div className="manage-list">{monthExpenses.map(e=><div className="manage-row" key={e.id}><span className="manage-avatar"><ReceiptText size={17}/></span><div className="manage-main"><strong>{e.description}</strong><small>{e.category} · {formatDate(e.expense_date+'T12:00:00-03:00')}</small></div><strong>{money(e.amount)}</strong></div>)}{monthExpenses.length===0&&<p className="muted">Nenhuma despesa lançada nesta competência.</p>}</div></section></div></>:<section className="panel plan-locked-panel"><Sparkles/><div><h3>Gestão financeira completa</h3><p>Despesas, custos, comissões, gráficos de lucro e recomendações estão disponíveis a partir do Premium.</p></div><button className="btn btn-primary" onClick={()=>showUpgradeOffer('Gestão financeira completa','Controle despesas, custos, comissões e lucro a partir do Intermediário.')}>Conhecer Intermediário</button></section>}<section className="panel"><h3>Vendas recentes de produtos</h3><div className="manage-list">{monthSales.map(s=><div className="manage-row" key={s.id}><span className="manage-avatar"><Package size={17}/></span><div className="manage-main"><strong>{s.product_name}</strong><small>{s.quantity} unidade(s) · {formatDate(s.created_at)}</small></div><strong>{money(s.total)}</strong></div>)}{monthSales.length===0&&<p className="muted">Nenhuma venda neste mês.</p>}</div></section></section>}{tab === 'plan' && <section className="content-section"><div className="page-intro"><div><h2>Planos da plataforma</h2><p>Acompanhe o plano ativo, o prazo e os limites mensais da sua barbearia.</p></div></div><div className="trial-banner"><Sparkles/><div><strong>{shopPlan?.status==='trialing'?`Teste grátis · ${planNames[currentPlanCode]}`:`Plano atual · ${planNames[currentPlanCode]}`}</strong><p>{shopPlan?.status==='trialing'&&planEndDate?`Restam ${planDaysRemaining} dia(s) grátis. Seu teste termina em ${new Date(planEndDate).toLocaleString('pt-BR')}.`:shopPlan?.status==='active'&&planEndDate&&planDaysRemaining===0?'O período contratado terminou. Confira as opções de renovação.':shopPlan?.status==='active'&&planEndDate?`Assinatura ativa · restam ${planDaysRemaining} dia(s), até ${new Date(planEndDate).toLocaleDateString('pt-BR')}.`:shopPlan?.status==='active'?'Sua assinatura está ativa. O período contratado ainda não foi informado.':`Status da assinatura: ${shopPlan?.status||'não informado'}.`}</p><small>Profissionais ativos: {barbers.filter(b=>b.active).length}/{currentPlanLimit.barbers===Infinity?'ilimitado':currentPlanLimit.barbers} · Alterações de nome/foto: {monthlyIdentityChanges}/{currentPlanLimit.identityChanges} neste mês.</small></div></div><div className="plan-grid"><article className="plan-card"><span className="eyebrow">PARA COMEÇAR</span><h3>Inicial</h3><strong>R$ 39,90 / 30 dias</strong><p>Até 2 profissionais</p><ul><li>Agenda online e faturamento básico</li><li>Serviços, produtos e estoque</li><li>CRM e fidelidade</li><li>2 alterações de nome/foto por mês</li><li>Teste grátis inicial de 14 dias</li></ul><span className="plan-current">{currentPlanCode==='inicio'?'Seu plano atual':'Plano de entrada'}</span><button type="button" className="btn btn-primary btn-full" disabled={paymentBusy} onClick={()=>void startPlanCheckout('inicio')}>{paymentBusy?'Aguarde...':'Pagar R$ 39,90 pelo Mercado Pago'}</button></article><article className="plan-card plan-featured"><span className="eyebrow">CRESCIMENTO</span><h3>Intermediário</h3><strong>R$ 49,90 / 30 dias</strong><p>Até 4 profissionais</p><ul><li>Tudo do Inicial</li><li>Controle financeiro, despesas e lucro</li><li>Gráficos e análise de rentabilidade</li><li>4 alterações de nome/foto por mês</li><li>Relatórios e comissões detalhadas</li></ul><span className="plan-current">{currentPlanCode==='premium'?'Seu plano atual':'Upgrade disponível'}</span><button type="button" className="btn btn-primary btn-full" disabled={paymentBusy} onClick={()=>void startPlanCheckout('premium')}>{paymentBusy?'Aguarde...':'Pagar R$ 49,90 pelo Mercado Pago'}</button></article><article className="plan-card"><span className="eyebrow">OPERAÇÃO COMPLETA</span><h3>Premium</h3><strong>R$ 59,90 / 30 dias</strong><p>Profissionais ilimitados</p><ul><li>Tudo do Intermediário</li><li>Gestão avançada e relatórios completos</li><li>4 alterações de nome/foto por mês</li><li>Recursos avançados e suporte prioritário</li></ul><span className="plan-current">{currentPlanCode==='definitivo'?'Seu plano atual':'Upgrade disponível'}</span><button type="button" className="btn btn-primary btn-full" disabled={paymentBusy} onClick={()=>void startPlanCheckout('definitivo')}>{paymentBusy?'Aguarde...':'Pagar R$ 59,90 pelo Mercado Pago'}</button></article></div><div className="panel" style={{marginTop:18}}>
@@ -2047,11 +2082,12 @@ function App() {
     <div className="push-activation-heading"><div className="push-activation-icon"><Bell size={24}/></div><div><h3>Ativar notificações neste aparelho</h3><p>Essa configuração é individual. Cada barbeiro deve ativar no próprio celular, usando seu login.</p></div></div>
     <div className="push-status-line" role="status">
       <span className={'push-status-dot '+(notificationSubscribed?'is-on':notificationPermission==='denied'?'is-off':'')}/>
-      <strong>{notificationSubscribed?'Notificações ativadas':notificationPermission==='denied'?'Notificações bloqueadas':notificationPermission==='unsupported'?'Navegador incompatível':notificationPermission==='granted'?'Permissão concedida, inscrição pendente':'Notificações ainda não ativadas'}</strong>
+      <strong>{notificationSubscribed?'Aparelho vinculado ao OneSignal':notificationPermission==='denied'?'Notificações bloqueadas':notificationPermission==='unsupported'?'Navegador incompatível':notificationPermission==='granted'?'Permissão concedida, inscrição pendente':'Notificações ainda não ativadas'}</strong>
     </div>
     <div className="push-activation-actions">
-      <button type="button" className="btn btn-primary" disabled={notificationBusy||notificationPermission==='unsupported'} onClick={enablePushNotifications}>{notificationBusy?<LoaderCircle className="spin" size={16}/>:<Bell size={16}/>} {notificationBusy?'Ativando...':notificationSubscribed?'Sincronizar aparelho':'Ativar notificações'}</button>
-      <button type="button" className="btn btn-outline" onClick={getPushStatus}><CheckCircle2 size={16}/> Verificar status</button>
+      <button type="button" className="btn btn-primary" disabled={notificationBusy||!pushReady||notificationPermission==='unsupported'} onClick={enablePushNotifications}>{notificationBusy?<LoaderCircle className="spin" size={16}/>:<Bell size={16}/>} {notificationBusy?'Ativando...':notificationSubscribed?'Sincronizar aparelho':'Ativar notificações'}</button>
+      <button type="button" className="btn btn-outline" disabled={notificationBusy||!pushReady} onClick={getPushStatus}><CheckCircle2 size={16}/> Verificar status</button>
+      <button type="button" className="btn btn-outline" disabled={!notificationSubscribed||notificationBusy} onClick={sendPushTest}><Bell size={16}/> Enviar notificação de teste</button>
     </div>
     {notificationMessage&&<p className="push-feedback">{notificationMessage}</p>}
     {isIphoneDevice()&&!isStandaloneApp()&&<p className="push-important"><AlertTriangle size={17}/> No iPhone, primeiro abra o AgendaKopcode pelo ícone da Tela de Início. O Safari aberto em uma aba não consegue receber os alertas push deste aplicativo.</p>}
@@ -2084,7 +2120,7 @@ function App() {
       </ol>
       <a href="https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=pt-BR" target="_blank" rel="noopener noreferrer" className="push-guide-official">Ver tutorial oficial do Chrome <ExternalLink size={14}/></a>
     </div>}
-    <div className="push-final-help"><HelpCircle size={18}/><div><strong>Não recebeu nenhuma notificação?</strong><p>O botão ativa este aparelho. As mensagens chegam apenas quando um evento do sistema é enviado ao seu usuário. Permitir notificações não dispara uma mensagem de teste automaticamente. Se trocou de celular ou reinstalou o app, ative novamente.</p></div></div>
+    <div className="push-final-help"><HelpCircle size={18}/><div><strong>Não recebeu nenhuma notificação?</strong><p>O botão ativa este aparelho. As mensagens chegam apenas quando um evento do sistema é enviado ao seu usuário. Após vincular o aparelho, use Enviar notificação de teste. Se trocou de celular ou reinstalou o app, ative novamente.</p></div></div>
   </section>
 </section>}{tab === 'hours' && <section className="content-section ak-hours-page"><div className="page-intro"><div><h2>Meus horários</h2><p>Organize seus dias de atendimento, expediente e pausas.</p></div></div><div className="ak-hours-summary"><article className="panel"><CalendarDays size={20}/><strong>{activeDaysCount} de 7 dias</strong><small>Dias de atendimento</small></article><article className="panel"><Clock3 size={20}/><strong>{breakDaysCount} dias</strong><small>Com pausa programada</small></article></div><form className="form-stack" onSubmit={saveHours} noValidate><fieldset disabled={hoursSaving} style={{border:0,padding:0,margin:0,minWidth:0}}>
   <section className="panel closure-picker">
