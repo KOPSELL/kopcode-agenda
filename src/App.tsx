@@ -15,6 +15,10 @@ import { supabase } from './lib/supabase'
 import OnboardingAssistant from './OnboardingAssistant'
 import IphoneTutorialVideo from './IphoneTutorialVideo'
 import LiveAvailability from './LiveAvailability'
+import { AgendaGrid } from './AgendaGrid'
+import { CustomerNameSearch } from './CustomerNameSearch'
+import { useAgendaDay } from './useAgendaDay'
+import { nationalPhone } from './agendaGridModel'
 
 type OpeningDay = { closedDates?: string[]; enabled: boolean; start: string; end: string; breakEnabled?: boolean; breakStart?: string; breakEnd?: string }
 type OpeningHours = Record<string, OpeningDay>
@@ -292,6 +296,7 @@ function App() {
   const [expenseDate, setExpenseDate] = useState(today())
   const [accountingMonth, setAccountingMonth] = useState(today().slice(0, 7))
   const [appointmentDate, setAppointmentDate] = useState(today())
+  const [agendaMode, setAgendaMode] = useState<'grid' | 'history'>('grid')
   const [appointmentView, setAppointmentView] = useState<'table' | 'cards'>('table')
   const [appointmentAllDates, setAppointmentAllDates] = useState(false)
   const [appointmentQuery, setAppointmentQuery] = useState('')
@@ -1041,17 +1046,17 @@ function App() {
     else await refreshDashboard()
   }
 
-  const openAdminAppointment = () => {
+  const openAdminAppointment = (slot?: { barberId: string; time: string; serviceId: string }) => {
     const activeBarbers = barbers.filter(barber => barber.active)
     const activeServices = services.filter(service => service.active)
     setAdminCutMembership('')
-    setAdminAppointmentBarber(activeBarbers[0]?.id || '')
-    setAdminAppointmentService(activeServices[0]?.id || '')
+    setAdminAppointmentBarber(slot?.barberId || activeBarbers[0]?.id || '')
+    setAdminAppointmentService(slot?.serviceId || activeServices[0]?.id || '')
     setAdminSelectedCustomer('')
     setAdminAppointmentName('')
     setAdminAppointmentPhone('')
     setAdminAppointmentDate(appointmentDate >= today() ? appointmentDate : today())
-    setAdminAppointmentTime('')
+    setAdminAppointmentTime(slot?.time || '')
     setAdminAppointmentNotes('')
     setAdminAppointmentError('')
     setAdminAppointmentOpen(true)
@@ -1081,7 +1086,8 @@ function App() {
       setAdminAppointmentError('Escolha um horário futuro.'); return
     }
     const finish = start.getTime() + service.duration_minutes * 60000
-    const conflicting = appointments.some(item => item.barber_id === adminAppointmentBarber
+    const relevantAppointments = adminAppointmentDate === appointmentDate && !dailyAgenda.loading && !dailyAgenda.error ? dailyAgenda.rows : appointments
+    const conflicting = relevantAppointments.some(item => item.barber_id === adminAppointmentBarber
       && item.status !== 'cancelled' && start.getTime() < new Date(item.ends_at).getTime()
       && finish > new Date(item.starts_at).getTime())
     if (conflicting) { setAdminAppointmentError('Esse profissional já possui um atendimento neste horário.'); return }
@@ -1101,6 +1107,7 @@ function App() {
       if (rpcError) throw rpcError
       setAdminAppointmentOpen(false)
       setAppointmentDate(adminAppointmentDate)
+      dailyAgenda.reload()
       await refreshDashboard()
       setNotice('Agendamento presencial cadastrado e confirmado!')
     } catch (error) {
@@ -1110,16 +1117,16 @@ function App() {
     }
   }
 
-  const openBarberAppointment = (appointment: Appointment | null = null) => {
+  const openBarberAppointment = (appointment: Appointment | null = null, slot?: {time: string; serviceId: string}) => {
     if (!barberProfile) return
     setBarberSelectedCustomer('')
     setBarberCutMembership('')
     setBarberAppointmentEditing(appointment)
     setBarberAppointmentName(appointment?.client_name || '')
     setBarberAppointmentPhone(appointment?.client_phone || '')
-    setBarberAppointmentDate(appointment ? localDate(new Date(appointment.starts_at)) : today())
-    setBarberAppointmentTime(appointment ? formatTime(appointment.starts_at) : '09:00')
-    setBarberAppointmentService(appointment?.service_id || services.find(service => service.active)?.id || '')
+    setBarberAppointmentDate(appointment ? localDate(new Date(appointment.starts_at)) : slot ? appointmentDate : today())
+    setBarberAppointmentTime(appointment ? formatTime(appointment.starts_at) : slot?.time || '09:00')
+    setBarberAppointmentService(appointment?.service_id || slot?.serviceId || services.find(service => service.active)?.id || '')
     setBarberAppointmentStatus(appointment?.status === 'pending' ? 'pending' : 'confirmed')
     setBarberAppointmentNotes(appointment?.notes || '')
     setError('')
@@ -1165,6 +1172,8 @@ function App() {
       if (saveError) throw saveError
       setBarberAppointmentOpen(false)
       setBarberAppointmentEditing(null)
+      setAppointmentDate(barberAppointmentDate)
+      dailyAgenda.reload()
       await refreshDashboard()
       setNotice(barberAppointmentStatus === 'cancelled' ? 'Agendamento cancelado.' :
         barberAppointmentEditing ? 'Agendamento atualizado com sucesso.' : 'Novo agendamento criado com sucesso.')
@@ -1196,7 +1205,7 @@ function App() {
     }
     const { error: e } = await supabase.from('appointments').update({ status }).eq('id', appointment.id).eq('barbershop_id', shop?.id)
     if (e) setError(friendlyError(e))
-    else { setNotice('Status do atendimento atualizado.'); await refreshDashboard() }
+    else { dailyAgenda.reload(); setNotice('Status do atendimento atualizado.'); await refreshDashboard() }
   }
 
   const addCompletionProduct = () => {
@@ -1447,10 +1456,11 @@ function App() {
   const shopHoursDirty = Boolean(shop && JSON.stringify(normalizedOpeningHours(shopHoursInput)) !== JSON.stringify(normalizedOpeningHours(shop.opening_hours)))
   const activeDaysCount = Object.values(shopHoursInput).filter(day=>day.enabled).length
   const breakDaysCount = Object.values(shopHoursInput).filter(day=>day.enabled && day.breakEnabled).length
-  const shopAppointments = useMemo(() => appointments.filter(a => localDate(new Date(a.starts_at)) === appointmentDate).sort((a,b)=>a.starts_at.localeCompare(b.starts_at)), [appointments, appointmentDate])
+  const dailyAgenda = useAgendaDay(shop?.id, appointmentDate, !!shop && !publicSlug && (tab === 'appointments' || !!barberProfile), appointments, barberProfile?.id)
+  const agendaDayConfig = shop ? normalizedOpeningHours(shop.opening_hours)[dayKey(appointmentDate)] : undefined
   const managedAppointments = useMemo(() => {
     const q = appointmentQuery.trim().toLocaleLowerCase('pt-BR')
-    return appointments.filter(a => {
+    return (appointmentAllDates ? appointments : dailyAgenda.rows).filter(a => {
       if (!appointmentAllDates && localDate(new Date(a.starts_at)) !== appointmentDate) return false
       if (appointmentBarberFilter && a.barber_id !== appointmentBarberFilter) return false
       if (appointmentStatusFilter && a.status !== appointmentStatusFilter) return false
@@ -1459,7 +1469,7 @@ function App() {
       const service = services.find(s => s.id === a.service_id)?.name || ''
       return [a.client_name, a.client_phone, barber, service, a.notes || ''].some(value => value.toLocaleLowerCase('pt-BR').includes(q))
     }).sort((a,b) => appointmentSort === 'asc' ? a.starts_at.localeCompare(b.starts_at) : b.starts_at.localeCompare(a.starts_at))
-  }, [appointments, appointmentAllDates, appointmentDate, appointmentBarberFilter, appointmentStatusFilter, appointmentQuery, appointmentSort, barbers, services])
+  }, [appointments, dailyAgenda.rows, appointmentAllDates, appointmentDate, appointmentBarberFilter, appointmentStatusFilter, appointmentQuery, appointmentSort, barbers, services])
   const exportAppointmentsCsv = () => {
     const clean = (value: unknown) => {
       const text = String(value ?? '').replace(/\r?\n/g,' ')
@@ -1482,12 +1492,6 @@ function App() {
     link.click()
     URL.revokeObjectURL(url)
   }
-  const morningAppointments = shopAppointments.filter(a=>Number(formatTime(a.starts_at).slice(0,2))<12&&a.status!=='cancelled')
-  const afternoonAppointments = shopAppointments.filter(a=>Number(formatTime(a.starts_at).slice(0,2))>=12&&a.status!=='cancelled')
-  const appointmentCapacity = barbers.filter(b=>b.active).reduce((total,barber)=>{let open=0;for(let minutes=0;minutes<24*60;minutes+=30){const hh=String(Math.floor(minutes/60)).padStart(2,'0'), mm=String(minutes%60).padStart(2,'0');if(!isWithinOpeningHours(normalizedOpeningHours((shop as Shop & {opening_hours?: OpeningHours})?.opening_hours),appointmentDate,hh+':'+mm,30))continue;const start=new Date(appointmentDate+'T'+hh+':'+mm+':00-03:00').getTime();if(start<Date.now())continue;const end=start+30*60000;const occupied=shopAppointments.some(a=>a.barber_id===barber.id&&a.status!=='cancelled'&&start<new Date(a.ends_at).getTime()&&end>new Date(a.starts_at).getTime());if(!occupied)open++}return total+open},0)
-  const agendaIsFull = barbers.some(b=>b.active)&&appointmentCapacity===0
-  const servicePerformance = services.map(service=>({name:service.name,count:shopAppointments.filter(a=>a.service_id===service.id&&a.status==='completed').length})).sort((a,b)=>b.count-a.count)
-  const bestServiceOfDay = servicePerformance.find(item=>item.count>0)
   const todayAppointments = useMemo(() => appointments.filter(a => localDate(new Date(a.starts_at)) === today() && a.status !== 'cancelled'), [appointments])
   const revenue = appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, Number(a.price_at_booking ?? services.find(s => s.id === a.service_id)?.price ?? 0) - Number(a.discount_amount || 0)), 0)
   const monthAppointments = appointments.filter(a => a.status === 'completed' && localDate(new Date(a.starts_at)).slice(0, 7) === accountingMonth)
@@ -1877,7 +1881,8 @@ function App() {
           <article className="metric-card"><div><span>Faturamento dos seus serviços</span><Wallet size={18} /></div><strong>{money(barberRevenue)}</strong><small>Somente serviços concluídos</small></article>
           <article className="metric-card"><div><span>Sua comissão ({Number(barberProfile.commission_percent || 0)}%)</span><TrendingUp size={18} /></div><strong>{money(barberCommission)}</strong><small>Calculada sobre serviços concluídos</small></article>
         </div>
-        <section className="panel"><div className="panel-title"><div><h3>Seus agendamentos</h3><p>Adicione clientes e ajuste os horários da sua própria agenda.</p></div><button type="button" className="btn btn-primary btn-sm" onClick={() => openBarberAppointment()}><Plus size={15}/> Novo agendamento</button></div><div className="manage-list">
+        <AgendaGrid key={shop.id+':'+barberProfile.id} date={appointmentDate} today={today()} onDate={setAppointmentDate} config={agendaDayConfig} barbers={[barberProfile]} services={services} appointments={dailyAgenda.rows} loading={dailyAgenda.loading} error={dailyAgenda.error} onReload={dailyAgenda.reload} onBook={(_barberId,time,serviceId)=>openBarberAppointment(null,{time,serviceId})} onEdit={openBarberAppointment}/>
+        <section className="panel"><div className="panel-title"><div><h3>Histórico de agendamentos</h3><p>Consulte os atendimentos registrados.</p></div><button type="button" className="btn btn-primary btn-sm" onClick={() => openBarberAppointment()}><Plus size={15}/> Novo agendamento</button></div><div className="manage-list">
           {appointments.map(a => <div className="manage-row" key={a.id}><span className="manage-avatar"><CalendarCheck size={17} /></span><div className="manage-main"><strong>{a.client_name}</strong><small>{services.find(s => s.id === a.service_id)?.name || 'Serviço'} · {formatDate(a.starts_at)} às {formatTime(a.starts_at)}</small><small>{a.client_phone}</small></div><span className={'status-pill status-' + a.status}>{a.status==='completed'&&<CheckCircle2 size={13}/>}{({ pending: 'Pendente', confirmed: 'Confirmado', cancelled: 'Cancelado', completed: 'Concluído', no_show: 'Não compareceu' } as Record<string, string>)[a.status]}</span><strong>{money(Math.max(0, Number(a.price_at_booking ?? services.find(s => s.id === a.service_id)?.price ?? 0) - Number(a.discount_amount || 0)))}</strong>{(a.status==='pending'||a.status==='confirmed')&&<button type="button" className="btn btn-outline btn-sm" onClick={() => openBarberAppointment(a)}>Editar</button>}</div>)}
           {appointments.length === 0 && <div className="empty-state"><CalendarDays size={26} /><p>Você ainda não possui agendamentos.</p></div>}
         </div></section>
@@ -1891,14 +1896,14 @@ function App() {
       <button type="button" className="icon-button" disabled={barberAppointmentBusy} onClick={()=>setBarberAppointmentOpen(false)} aria-label="Fechar"><X size={18}/></button>
     </div>
     <form onSubmit={saveBarberAppointment} className="form-stack barber-appointment-form">
-      {!barberAppointmentEditing&&cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).length>0&&<label>Usar assinatura ativa (opcional)<select value={barberCutMembership} onChange={e=>{const id=e.target.value;setBarberCutMembership(id);const member=cutMembers.find(m=>m.id===id);if(member){setBarberAppointmentName(member.client_name);setBarberAppointmentPhone(member.client_phone);setBarberAppointmentService(cutPlans.find(p=>p.id===member.plan_id)?.eligible_service_id||'')}}}><option value="">Atendimento avulso</option>{cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).map(m=><option key={m.id} value={m.id}>{m.client_name} · {m.plan_name} · {m.cuts_limit-m.used} corte(s) restante(s)</option>)}</select><small>Para o assinante, o valor do corte já está incluído na mensalidade.</small></label>}
-      <label>Cliente já cadastrado (opcional)<select value={barberSelectedCustomer} onChange={event=>{const id=event.target.value;setBarberSelectedCustomer(id);const customer=bookingCustomers.find(item=>item.id===id);if(customer){setBarberAppointmentName(customer.full_name);setBarberAppointmentPhone(customer.phone || '')}}}><option value="">Novo cliente / digitar nome</option>{bookingCustomers.map(customer=><option key={customer.id} value={customer.id}>{customer.full_name}{customer.phone?' · '+customer.phone:''}</option>)}</select><small>Ao selecionar, os dados do cliente são preenchidos automaticamente.</small></label>
-      <label>Nome do cliente<input required minLength={2} maxLength={100} autoComplete="name" value={barberAppointmentName} onChange={event=>setBarberAppointmentName(event.target.value)} placeholder="Nome do cliente" /></label>
+      {barberAppointmentTime&&<div className="agenda-form-summary"><CalendarCheck size={18}/><span>{formatDate(barberAppointmentDate+'T12:00:00-03:00')} às <strong>{barberAppointmentTime}</strong> · {barberProfile.name}</span></div>}
+      {!barberAppointmentEditing&&cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).length>0&&<label>Usar assinatura ativa (opcional)<select value={barberCutMembership} onChange={e=>{const id=e.target.value;setBarberCutMembership(id);setBarberSelectedCustomer('');const member=cutMembers.find(m=>m.id===id);if(member){setBarberAppointmentName(member.client_name);setBarberAppointmentPhone(nationalPhone(member.client_phone||''));setBarberAppointmentService(cutPlans.find(p=>p.id===member.plan_id)?.eligible_service_id||'')}}}><option value="">Atendimento avulso</option>{cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).map(m=><option key={m.id} value={m.id}>{m.client_name} · {m.plan_name} · {m.cuts_limit-m.used} corte(s) restante(s)</option>)}</select><small>Para o assinante, o valor do corte já está incluído na mensalidade.</small></label>}
+      <CustomerNameSearch name={barberAppointmentName} selectedId={barberSelectedCustomer} customers={bookingCustomers} onName={name=>{if(barberSelectedCustomer||barberCutMembership)setBarberAppointmentPhone('');setBarberSelectedCustomer('');setBarberCutMembership('');setBarberAppointmentName(name)}} onSelect={customer=>{setBarberCutMembership('');setBarberSelectedCustomer(customer.id);setBarberAppointmentName(customer.full_name);setBarberAppointmentPhone(nationalPhone(customer.phone||''))}}/>
       <label>WhatsApp com DDD (opcional)<input type="tel" inputMode="tel" value={barberAppointmentPhone} onChange={event=>setBarberAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999" /></label>
       <label>Serviço<select required value={barberAppointmentService} onChange={event=>setBarberAppointmentService(event.target.value)}><option value="">Selecione um serviço</option>{services.filter(service=>service.active).map(service=><option key={service.id} value={service.id}>{service.name} · {service.duration_minutes} min · {money(service.price)}</option>)}</select></label>
       <div className="barber-appointment-datetime">
         <label>Data<input required type="date" min={today()} value={barberAppointmentDate} onChange={event=>setBarberAppointmentDate(event.target.value)} /></label>
-        <label>Horário<input required type="time" step="1800" value={barberAppointmentTime} onChange={event=>setBarberAppointmentTime(event.target.value)} /></label>
+        <label>Horário<input required type="time" step="60" value={barberAppointmentTime} onChange={event=>setBarberAppointmentTime(event.target.value)} /></label>
       </div>
       {barberAppointmentEditing&&<label>Situação<select value={barberAppointmentStatus} onChange={event=>setBarberAppointmentStatus(event.target.value as 'pending'|'confirmed'|'cancelled')}><option value="confirmed">Confirmado</option><option value="pending">Pendente</option><option value="cancelled">Cancelar agendamento</option></select></label>}
       <label>Observações (opcional)<textarea rows={3} maxLength={500} value={barberAppointmentNotes} onChange={event=>setBarberAppointmentNotes(event.target.value)} placeholder="Preferências ou recados do cliente" /></label>
@@ -1939,7 +1944,12 @@ function App() {
       <section className="panel"><div className="panel-title"><div><h3>Gerenciar assinantes e pagamentos</h3><p>O cliente solicita pelo site e paga em dinheiro, PIX ou cartão na barbearia. A ativação é manual após receber.</p></div><button className="btn btn-outline btn-sm" onClick={()=>shop&&void loadCutStaff(shop.id)}>Atualizar</button></div>{cutMessage&&<p className="cut-staff-message" role="status">{cutMessage}</p>}
       <div className="cut-staff-list">{cutMembers.map(m=><article key={m.id} className="cut-staff-card"><div><strong>{m.client_name}</strong><small>{m.client_phone} · {m.plan_name}</small><small>{money(Number(m.price_paid))} · {({pix:'PIX na barbearia',dinheiro:'Dinheiro',cartao_presencial:'Cartão presencial'} as Record<string,string>)[m.payment_method]||m.payment_method}</small><small>{m.status==='pending'?'Aguardando pagamento':m.status==='active'?'Ativa':m.status==='expired'?'Vencida':'Cancelada'} · {m.used}/{m.cuts_limit} cortes usados {m.ends_at?' · até '+formatDate(m.ends_at):''}</small></div><div className="cut-staff-actions">{m.status==='pending'&&<button className="btn btn-primary btn-sm" type="button" disabled={cutBusy} onClick={()=>void updateCutMembership(m.id,'activate')}><CheckCircle2 size={15}/> Recebi o pagamento / Ativar</button>}{(m.status==='pending'||m.status==='active')&&<button className="btn btn-outline btn-sm" disabled={cutBusy} type="button" onClick={()=>void updateCutMembership(m.id,'cancel')}>Cancelar</button>}</div></article>)}{!cutMembers.length&&<p className="muted">Ainda não há assinaturas solicitadas.</p>}</div>
       <p className="muted">A mensalidade é registrada como receita quando você confirma o pagamento. Cortes cobertos pela assinatura não são faturados novamente como serviços avulsos.</p></section></section>}
-    {tab === 'appointments' && <section className="content-section"><div className="page-intro"><div><h2>Agenda de atendimentos</h2><LiveAvailability slug={shop.slug} compact/><p>Visão diária da equipe, horários, clientes e andamento dos serviços.</p></div><div className="appointment-page-actions"><label className="date-filter">Filtrar dia<input type="date" value={appointmentDate} onChange={e => setAppointmentDate(e.target.value)} /></label><button type="button" className="btn btn-primary" onClick={openAdminAppointment}><Plus size={17}/> Novo agendamento</button></div></div><div className="metric-grid"><article className="metric-card"><div><span>Agendamentos</span><CalendarDays size={18}/></div><strong>{shopAppointments.filter(a=>a.status!=='cancelled').length}</strong><small>{shopAppointments.filter(a=>a.status==='completed').length} concluído(s)</small></article><article className="metric-card"><div><span>Manhã</span><Clock3 size={18}/></div><strong>{morningAppointments.length}</strong><small>Até 11h59</small></article><article className="metric-card"><div><span>Tarde</span><Clock3 size={18}/></div><strong>{afternoonAppointments.length}</strong><small>A partir de 12h</small></article><article className="metric-card"><div><span>Horários livres</span><CalendarCheck size={18}/></div><strong>{appointmentCapacity}</strong><small>Janelas de 30 minutos</small></article></div>{agendaIsFull&&<div className="agenda-full-banner"><CheckCircle2/><div><strong>AGENDA CHEIA</strong><span>Não há horários livres de 30 minutos para a equipe nesta data.</span></div></div>}<section className="panel"><div className="panel-title"><div><h3>Relatório do dia</h3><p>{formatDate(appointmentDate+'T12:00:00-03:00')} · {shopAppointments.filter(a=>a.status!=='cancelled').length} agendamento(s) válidos</p></div><CalendarDays/></div><div className="appointment-report-grid"><div><small>Manhã</small><strong>{morningAppointments.length} agendamento(s)</strong><span>{morningAppointments.filter(a=>a.status==='completed').length} concluído(s)</span></div><div><small>Tarde</small><strong>{afternoonAppointments.length} agendamento(s)</strong><span>{afternoonAppointments.filter(a=>a.status==='completed').length} concluído(s)</span></div><div><small>Serviço mais realizado</small><strong>{bestServiceOfDay?.name||'—'}</strong><span>{bestServiceOfDay?.count||0} conclusão(ões)</span></div></div><div className="appointment-sheet-heading"><div><h3>Gerenciamento de agendamentos</h3><p>Consulte os registros, filtre a agenda e altere a situação de cada atendimento.</p></div><div className="appointment-sheet-actions"><button type="button" className="btn btn-outline btn-sm" onClick={()=>setAppointmentView(appointmentView==='table'?'cards':'table')}>{appointmentView==='table'?'Ver cartões':'Ver planilha'}</button><button type="button" className="btn btn-outline btn-sm" onClick={exportAppointmentsCsv} disabled={!managedAppointments.length}><ReceiptText size={15}/> Exportar CSV</button></div></div>
+    {tab === 'appointments' && <section className="content-section">
+      <div className="page-intro agenda-appointment-intro"><div><h2>Agenda de atendimentos</h2><p>Consulte a agenda da equipe e marque um atendimento direto pelo horário.</p></div><button type="button" className="btn btn-primary" onClick={()=>openAdminAppointment()}><Plus size={17}/> Novo agendamento</button></div>
+      <div className="agenda-view-switch" role="group" aria-label="Visualização de agendamentos"><button type="button" aria-pressed={agendaMode==='grid'} onClick={()=>setAgendaMode('grid')}><CalendarDays size={17}/> Grade diária</button><button type="button" aria-pressed={agendaMode==='history'} onClick={()=>setAgendaMode('history')}><ReceiptText size={17}/> Histórico e planilha</button></div>
+      {agendaMode==='grid' ? <AgendaGrid key={shop.id} date={appointmentDate} today={today()} onDate={setAppointmentDate} config={agendaDayConfig} barbers={barbers} services={services} appointments={dailyAgenda.rows} loading={dailyAgenda.loading} error={dailyAgenda.error} onReload={dailyAgenda.reload} onBook={(barberId,time,serviceId)=>openAdminAppointment({barberId,time,serviceId})} onStatus={updateAppointmentStatus}/> :
+      <section className="panel"><div className="panel-title"><div><h3>Histórico de agendamentos</h3><p>Pesquise, altere situações e exporte os registros.</p></div><label className="date-filter">Dia<input type="date" disabled={appointmentAllDates} value={appointmentDate} onChange={e=>{if(e.target.value)setAppointmentDate(e.target.value)}}/></label></div>
+<div className="appointment-sheet-heading"><div className="appointment-sheet-actions"><button type="button" className="btn btn-outline btn-sm" onClick={()=>setAppointmentView(appointmentView==='table'?'cards':'table')}>{appointmentView==='table'?'Ver cartões':'Ver planilha'}</button><button type="button" className="btn btn-outline btn-sm" onClick={exportAppointmentsCsv} disabled={!managedAppointments.length}><ReceiptText size={15}/> Exportar CSV</button></div></div>
 <div className="appointment-sheet-filters">
   <label className="appointment-sheet-check"><input type="checkbox" checked={appointmentAllDates} onChange={e=>setAppointmentAllDates(e.target.checked)}/> Todos os dias</label>
   <label>Pesquisar cliente ou telefone<input type="search" value={appointmentQuery} placeholder="Nome, telefone, serviço..." onChange={e=>setAppointmentQuery(e.target.value)}/></label>
@@ -1949,20 +1959,20 @@ function App() {
 </div>
 <div className="appointment-sheet-summary"><span><strong>{managedAppointments.length}</strong> registros encontrados</span><span><strong>{managedAppointments.filter(a=>a.status==='completed').length}</strong> concluídos</span><span><strong>{money(managedAppointments.filter(a=>a.status==='completed').reduce((total,a)=>total+Math.max(0,Number(a.price_at_booking??services.find(s=>s.id===a.service_id)?.price??0)-Number(a.discount_amount||0)),0))}</strong> faturamento concluído</span></div>
 {appointmentView==='table'?<div className="appointment-sheet-scroll" role="region" aria-label="Planilha de agendamentos" tabIndex={0}><table className="appointment-sheet-table"><thead><tr><th>Data</th><th>Horário</th><th>Cliente</th><th>WhatsApp</th><th>Profissional</th><th>Serviço</th><th>Valor</th><th>Situação / ação</th></tr></thead><tbody>{managedAppointments.map(a=><tr key={a.id}><td>{formatDate(a.starts_at)}</td><td className="appointment-sheet-time">{formatTime(a.starts_at)}</td><td><strong>{a.client_name}</strong>{a.notes&&<small title={a.notes}>{a.notes}</small>}</td><td>{a.client_phone ? <a href={'https://wa.me/55'+a.client_phone.replace(/\D/g,'').replace(/^55/,'')} target="_blank" rel="noopener noreferrer">{a.client_phone}</a> : <span className="muted">Não informado</span>}</td><td>{barbers.find(b=>b.id===a.barber_id)?.name||'—'}</td><td>{services.find(s=>s.id===a.service_id)?.name||'—'}</td><td>{money(Number(a.price_at_booking??services.find(s=>s.id===a.service_id)?.price??0))}</td><td><select aria-label={'Alterar situação de '+a.client_name} value={a.status} disabled={busy||a.status==='completed'||a.status==='cancelled'} onChange={e=>{const status=e.target.value as Appointment['status'];if(status==='cancelled'&&!window.confirm('Cancelar este agendamento?'))return;void updateAppointmentStatus(a,status)}}><option value="pending">Pendente</option><option value="confirmed">Confirmado</option><option value="completed">Concluir / cobrar</option><option value="no_show">Não compareceu</option><option value="cancelled">Cancelado</option></select></td></tr>)}</tbody></table></div>:<div className="appointment-sheet-cards">{managedAppointments.map(a=><AppointmentRow key={a.id} a={a} barbers={barbers} services={services} onStatus={updateAppointmentStatus}/>)}</div>}
-{!managedAppointments.length&&<div className="empty-state"><CalendarDays/><h3>Nenhum agendamento encontrado</h3><p>Experimente mudar os filtros ou adicione um novo atendimento.</p></div>}
-{appointmentAllDates&&<p className="muted appointment-sheet-note">Histórico conforme os últimos registros carregados no painel. O arquivo CSV contém apenas as linhas filtradas e exibidas.</p>}</section></section>}
+{!appointmentAllDates&&(dailyAgenda.loading||dailyAgenda.error)?<div className="agenda-grid-empty" role="status"><strong>{dailyAgenda.loading?'Carregando agendamentos...':dailyAgenda.error}</strong>{dailyAgenda.error&&<button type="button" className="btn btn-outline" onClick={dailyAgenda.reload}>Tentar novamente</button>}</div>:!managedAppointments.length&&<div className="empty-state"><CalendarDays/><h3>Nenhum agendamento encontrado</h3><p>Experimente mudar os filtros ou adicione um novo atendimento.</p></div>}
+{appointmentAllDates&&<p className="muted appointment-sheet-note">Histórico conforme os últimos registros carregados no painel. O arquivo CSV contém apenas as linhas filtradas e exibidas.</p>}</section>}</section>}
     {adminAppointmentOpen && <div className="completion-modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget&&!adminAppointmentBusy)setAdminAppointmentOpen(false)}}>
       <section className="completion-modal barber-appointment-modal" role="dialog" aria-modal="true" aria-labelledby="admin-appointment-title">
         <div className="panel-title"><div><span className="eyebrow">ATENDIMENTO PRESENCIAL</span><h2 id="admin-appointment-title">Novo agendamento</h2><p>Cadastre um cliente que chegou ou solicitou um horário pessoalmente.</p></div><button type="button" className="icon-button" disabled={adminAppointmentBusy} aria-label="Fechar" onClick={()=>setAdminAppointmentOpen(false)}><X size={18}/></button></div>
         <form className="form-stack barber-appointment-form" onSubmit={saveAdminAppointment}>
           {adminAppointmentError&&<div className="alert alert-error" role="alert">{adminAppointmentError}</div>}
-          {cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).length>0&&<label>Usar assinatura ativa (opcional)<select value={adminCutMembership} onChange={e=>{const id=e.target.value;setAdminCutMembership(id);const member=cutMembers.find(m=>m.id===id);if(member){setAdminAppointmentName(member.client_name);setAdminAppointmentPhone(member.client_phone);setAdminAppointmentService(cutPlans.find(p=>p.id===member.plan_id)?.eligible_service_id||'')}}}><option value="">Atendimento avulso</option>{cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).map(m=><option key={m.id} value={m.id}>{m.client_name} · {m.plan_name} · {m.cuts_limit-m.used} corte(s) restante(s)</option>)}</select><small>Os cortes da assinatura não geram nova cobrança. O sistema desconta uma vaga do plano.</small></label>}
-          <label>Cliente já cadastrado (opcional)<select value={adminSelectedCustomer} onChange={event=>{const id=event.target.value;setAdminSelectedCustomer(id);const customer=bookingCustomers.find(item=>item.id===id);if(customer){setAdminAppointmentName(customer.full_name);setAdminAppointmentPhone(customer.phone || '')}}}><option value="">Novo cliente / digitar nome</option>{bookingCustomers.map(customer=><option key={customer.id} value={customer.id}>{customer.full_name}{customer.phone?' · '+customer.phone:''}</option>)}</select><small>Selecione um cliente para preencher automaticamente o nome e o telefone.</small></label>
-          <label>Nome do cliente<input required minLength={2} maxLength={100} autoComplete="name" value={adminAppointmentName} onChange={event=>setAdminAppointmentName(event.target.value)} placeholder="Nome do cliente"/></label>
+          {adminAppointmentTime&&<div className="agenda-form-summary"><CalendarCheck size={18}/><span>{formatDate(adminAppointmentDate+'T12:00:00-03:00')} às <strong>{adminAppointmentTime}</strong> · {barbers.find(b=>b.id===adminAppointmentBarber)?.name||'Profissional'}</span></div>}
+          {cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).length>0&&<label>Usar assinatura ativa (opcional)<select value={adminCutMembership} onChange={e=>{const id=e.target.value;setAdminCutMembership(id);setAdminSelectedCustomer('');const member=cutMembers.find(m=>m.id===id);if(member){setAdminAppointmentName(member.client_name);setAdminAppointmentPhone(nationalPhone(member.client_phone||''));setAdminAppointmentService(cutPlans.find(p=>p.id===member.plan_id)?.eligible_service_id||'')}}}><option value="">Atendimento avulso</option>{cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).map(m=><option key={m.id} value={m.id}>{m.client_name} · {m.plan_name} · {m.cuts_limit-m.used} corte(s) restante(s)</option>)}</select><small>Os cortes da assinatura não geram nova cobrança. O sistema desconta uma vaga do plano.</small></label>}
+          <CustomerNameSearch name={adminAppointmentName} selectedId={adminSelectedCustomer} customers={crmCustomers} shopId={shop.id} onName={name=>{if(adminSelectedCustomer||adminCutMembership)setAdminAppointmentPhone('');setAdminSelectedCustomer('');setAdminCutMembership('');setAdminAppointmentName(name)}} onSelect={customer=>{setAdminCutMembership('');setAdminSelectedCustomer(customer.id);setAdminAppointmentName(customer.full_name);setAdminAppointmentPhone(nationalPhone(customer.phone||''))}}/>
           <label>WhatsApp com DDD (opcional)<input type="tel" inputMode="tel" value={adminAppointmentPhone} onChange={event=>setAdminAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999"/></label>
           <label>Profissional<select required value={adminAppointmentBarber} onChange={event=>setAdminAppointmentBarber(event.target.value)}><option value="">Selecione o barbeiro</option>{barbers.filter(barber=>barber.active).map(barber=><option key={barber.id} value={barber.id}>{barber.name}</option>)}</select></label>
           <label>Serviço<select required value={adminAppointmentService} onChange={event=>setAdminAppointmentService(event.target.value)}><option value="">Selecione o serviço</option>{services.filter(service=>service.active).map(service=><option key={service.id} value={service.id}>{service.name} · {service.duration_minutes} min · {money(service.price)}</option>)}</select></label>
-          <div className="barber-appointment-datetime"><label>Data<input required type="date" min={today()} value={adminAppointmentDate} onChange={event=>setAdminAppointmentDate(event.target.value)}/></label><label>Horário<input required type="time" step="1800" value={adminAppointmentTime} onChange={event=>setAdminAppointmentTime(event.target.value)}/></label></div>
+          <div className="barber-appointment-datetime"><label>Data<input required type="date" min={today()} value={adminAppointmentDate} onChange={event=>{if(event.target.value)setAdminAppointmentDate(event.target.value)}}/></label><label>Horário<input required type="time" step="60" value={adminAppointmentTime} onChange={event=>setAdminAppointmentTime(event.target.value)}/></label></div>
           <label>Observações (opcional)<textarea rows={2} maxLength={500} value={adminAppointmentNotes} onChange={event=>setAdminAppointmentNotes(event.target.value)} placeholder="Recado ou preferência do cliente"/></label>
           <p className="muted">O agendamento será confirmado automaticamente e aparecerá na agenda do barbeiro. O sistema impede horários ocupados e fora do expediente.</p>
           <div className="completion-actions"><button type="button" className="btn btn-outline" disabled={adminAppointmentBusy} onClick={()=>setAdminAppointmentOpen(false)}>Cancelar</button><button type="submit" className="btn btn-primary" disabled={adminAppointmentBusy||!barbers.some(b=>b.active)||!services.some(service=>service.active)}>{adminAppointmentBusy?<LoaderCircle size={16} className="spin"/>:<CheckCircle2 size={16}/>} {adminAppointmentBusy?'Salvando...':'Confirmar agendamento'}</button></div>
