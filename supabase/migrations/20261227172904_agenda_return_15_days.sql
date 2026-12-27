@@ -1,5 +1,5 @@
 -- Existing individual 30-day reminders keep their original promise.
--- New, informed bookings schedule one 15-day reminder; no historical bulk enrolment.
+-- New bookings schedule a 15-day reminder only with recorded affirmative permission.
 alter table public.agenda_returns
  add column delay_days integer not null default 30 check (delay_days in (15,30)),
  add column stop_code uuid not null default gen_random_uuid() unique;
@@ -17,38 +17,89 @@ revoke all on agenda_return_private.suppressed from public,anon,authenticated;
 grant select on agenda_return_private.suppressed to service_role;
 create policy return_service_read on agenda_return_private.suppressed for select to service_role using (true);
 
+create table agenda_return_private.permissions (
+ shop uuid not null references public.barbershops(id) on delete cascade,
+ phone text not null,
+ granted_at timestamptz not null default now(),
+ source_appointment uuid references public.appointments(id) on delete set null,
+ primary key(shop,phone)
+);
+alter table agenda_return_private.permissions enable row level security;
+revoke all on agenda_return_private.permissions from public,anon,authenticated;
+grant select on agenda_return_private.permissions to service_role;
+create policy return_permission_service_read on agenda_return_private.permissions for select to service_role using (true);
+
 create function agenda_return_private.suppress(p_shop uuid,p_phone text) returns void
 language plpgsql security definer set search_path='' as $$
 begin
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_shop::text||':'||p_phone,0));
  insert into agenda_return_private.suppressed values(p_shop,p_phone) on conflict do nothing;
+ delete from agenda_return_private.permissions where shop=p_shop and phone=p_phone;
  update public.agenda_returns set state='stopped' where shop=p_shop and phone=p_phone and state in ('waiting','sending');
 end $$;
 revoke all on function agenda_return_private.suppress(uuid,text) from public,anon,authenticated;
 
-create function agenda_return_private.register(p_appointment uuid,p_token text,p_stop boolean) returns boolean
+create function agenda_return_private.register(p_appointment uuid,p_token text,p_preference text) returns boolean
 language plpgsql security definer set search_path='' as $$
 declare v_shop uuid; v_phone text;
 begin
- if p_token is null or p_token !~ '^[a-f0-9]{64}$' or p_stop is null then return false; end if;
+ if p_token is null or p_token !~ '^[a-f0-9]{64}$' or (p_preference is not null and p_preference not in ('allow','stop')) then return false; end if;
  select a.barbershop_id,regexp_replace(regexp_replace(a.client_phone,'[^0-9]','','g'),'^55([0-9]{10,11})$','\1')
  into v_shop,v_phone from public.appointments a
  join kopcode_customer_private.booking_access b on a.id=b.appointment_id and a.barbershop_id=b.shop_id
  where a.id=p_appointment and a.created_at>now()-interval '10 minutes' and b.token_hash=sha256(convert_to(p_token,'UTF8'));
  if v_shop is null or v_phone is null or v_phone !~ '^[1-9][0-9]9?[0-9]{8}$' then return false; end if;
- if p_stop then perform agenda_return_private.suppress(v_shop,v_phone); return true; end if;
+ if p_preference='stop' then perform agenda_return_private.suppress(v_shop,v_phone); return true; end if;
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_shop::text||':'||v_phone,0));
  if exists(select 1 from agenda_return_private.suppressed where shop=v_shop and phone=v_phone) then return true; end if;
+ if p_preference='allow' then
+   insert into agenda_return_private.permissions(shop,phone,source_appointment) values(v_shop,v_phone,p_appointment) on conflict do nothing;
+ end if;
+ if not exists(select 1 from agenda_return_private.permissions where shop=v_shop and phone=v_phone) then return true; end if;
  insert into public.agenda_returns(appointment,shop,phone,delay_days)
  values(p_appointment,v_shop,v_phone,15) on conflict do nothing;
  return true;
 end $$;
-revoke all on function agenda_return_private.register(uuid,text,boolean) from public,anon,authenticated;
-grant execute on function agenda_return_private.register(uuid,text,boolean) to anon,authenticated;
-create function public.agenda_return_register(p_appointment uuid,p_token text,p_stop boolean) returns boolean
-language sql security invoker set search_path='' as $$ select agenda_return_private.register(p_appointment,p_token,p_stop) $$;
-revoke all on function public.agenda_return_register(uuid,text,boolean) from public,anon,authenticated;
-grant execute on function public.agenda_return_register(uuid,text,boolean) to anon,authenticated;
+revoke all on function agenda_return_private.register(uuid,text,text) from public,anon,authenticated;
+grant execute on function agenda_return_private.register(uuid,text,text) to anon,authenticated;
+create function public.agenda_return_register(p_appointment uuid,p_token text,p_preference text) returns boolean
+language sql security invoker set search_path='' as $$ select agenda_return_private.register(p_appointment,p_token,p_preference) $$;
+revoke all on function public.agenda_return_register(uuid,text,text) from public,anon,authenticated;
+grant execute on function public.agenda_return_register(uuid,text,text) to anon,authenticated;
+
+-- Existing device profiles can explicitly change permission at any time, without a checkout.
+create function agenda_return_private.preference(p_slug text,p_token text,p_preference text) returns text
+language plpgsql security definer set search_path='' as $$
+declare v_shop uuid; v_phone text; v_appointment uuid;
+begin
+ if p_token is null or p_token !~ '^[a-f0-9]{64}$' or p_preference is null or p_preference not in ('allow','stop') then return 'invalid'; end if;
+ select a.barbershop_id,regexp_replace(regexp_replace(a.client_phone,'[^0-9]','','g'),'^55([0-9]{10,11})$','\1'),a.id
+ into v_shop,v_phone,v_appointment from public.appointments a
+ join kopcode_customer_private.booking_access b on a.id=b.appointment_id and a.barbershop_id=b.shop_id
+ join public.barbershops sh on sh.id=a.barbershop_id and sh.slug=lower(trim(p_slug)) and sh.active
+ where b.token_hash=sha256(convert_to(p_token,'UTF8'))
+ order by a.created_at desc,a.id desc limit 1;
+ if v_shop is null then return 'no_booking'; end if;
+ if v_phone is null or v_phone !~ '^[1-9][0-9]9?[0-9]{8}$' then return 'invalid'; end if;
+ if p_preference='stop' then perform agenda_return_private.suppress(v_shop,v_phone); return 'saved'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_shop::text||':'||v_phone,0));
+ -- A new affirmative choice through a previously established device may restore permission.
+ delete from agenda_return_private.suppressed where shop=v_shop and phone=v_phone;
+ insert into agenda_return_private.permissions(shop,phone,source_appointment) values(v_shop,v_phone,v_appointment)
+ on conflict (shop,phone) do update set granted_at=excluded.granted_at,source_appointment=excluded.source_appointment;
+ -- Only future appointments or recent visits qualify; the view also rejects later bookings.
+ insert into public.agenda_returns(appointment,shop,phone,delay_days)
+ select a.id,v_shop,v_phone,15 from public.appointments a where a.id=v_appointment
+ and a.status in ('pending','confirmed','completed') and a.ends_at>now()-interval '17 days'
+ on conflict do nothing;
+ return 'saved';
+end $$;
+revoke all on function agenda_return_private.preference(text,text,text) from public,anon,authenticated;
+grant execute on function agenda_return_private.preference(text,text,text) to anon,authenticated;
+create function public.agenda_return_preference(p_slug text,p_token text,p_preference text) returns text
+language sql security invoker set search_path='' as $$ select agenda_return_private.preference(p_slug,p_token,p_preference) $$;
+revoke all on function public.agenda_return_preference(text,text,text) from public,anon,authenticated;
+grant execute on function public.agenda_return_preference(text,text,text) to anon,authenticated;
 
 create function agenda_return_private.stop(p_code uuid) returns boolean
 language plpgsql security definer set search_path='' as $$
@@ -75,6 +126,7 @@ create or replace view public.agenda_due_returns with (security_invoker=true) as
  and a.status='completed' and a.ends_at<=now()-make_interval(days=>r.delay_days)
  and a.ends_at>now()-make_interval(days=>r.delay_days+2)
  and r.phone=regexp_replace(regexp_replace(a.client_phone,'[^0-9]','','g'),'^55([0-9]{10,11})$','\1')
+ and (r.delay_days=30 or exists(select 1 from agenda_return_private.permissions p where p.shop=r.shop and p.phone=r.phone))
  and not exists(select 1 from agenda_return_private.suppressed z where z.shop=r.shop and z.phone=r.phone)
  and not exists(select 1 from public.appointments x where x.barbershop_id=r.shop and x.id<>a.id
  and x.status in ('confirmed','pending','completed') and (x.starts_at>a.starts_at or (x.starts_at=a.starts_at and x.id>a.id))
@@ -112,7 +164,8 @@ begin
     join public.appointments a on a.id=r.appointment and a.barbershop_id=r.shop
     where r.shop=p_shop and r.state in ('waiting','failed','uncertain')
       and a.status='completed' and a.ends_at <= now()-make_interval(days=>r.delay_days)
-      and not exists(select 1 from agenda_return_private.suppressed z where z.shop=r.shop and z.phone=r.phone)
+      and (r.delay_days=30 or exists(select 1 from agenda_return_private.permissions p where p.shop=r.shop and p.phone=r.phone))
+ and not exists(select 1 from agenda_return_private.suppressed z where z.shop=r.shop and z.phone=r.phone)
       and r.phone=agenda_ai_private.normalize_whatsapp_phone(a.client_phone)
       and not exists(select 1 from public.appointments x
         where x.barbershop_id=p_shop and x.id<>a.id and x.status in ('confirmed','pending','completed')

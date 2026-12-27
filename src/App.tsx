@@ -123,7 +123,7 @@ const requestPersistentDeviceStorage = () => {
 }
 const validCustomerPhone = (value: string) => /^(1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9])9[0-9]{8}$/.test(value.replace(/\D/g, ''))
 const customerToken = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('')
-type CustomerDevice = { name: string; phone: string; token: string }
+type CustomerDevice = { name: string; phone: string; token: string; returnPreference?: "allow" | "stop" }
 function readCustomer(slug: string | null): CustomerDevice | null {
   if (!slug) return null
   try { const p = JSON.parse(localStorage.getItem('agenda-customer-v1:' + slug) || 'null'); return p && typeof p.name === 'string' && typeof p.phone === 'string' && validCustomerPhone(p.phone) && /^[a-f0-9]{64}$/.test(p.token) ? p : null } catch { return null }
@@ -250,10 +250,34 @@ function App() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyError, setHistoryError] = useState('')
   const [profileError, setProfileError] = useState('')
+  const [returnOptIn,setReturnOptIn]=useState(false)
+  const [returnPreferenceMessage,setReturnPreferenceMessage]=useState('')
+  const [returnPreferenceBusy,setReturnPreferenceBusy]=useState(false)
+  const setCustomerReturnPreference=(preference: CustomerDevice['returnPreference'])=>{
+    if(!customer||!publicSlug)return
+    const next={...customer,returnPreference:preference}
+    try{localStorage.setItem('agenda-customer-v1:'+publicSlug,JSON.stringify(next));setCustomer(next)}catch{setProfileError('Não foi possível salvar a preferência neste aparelho.')}
+  }
+  const changeCustomerReturnPreference=async(preference:'allow'|'stop')=>{
+    if(!customer||!publicSlug||returnPreferenceBusy)return
+    setReturnPreferenceBusy(true);setReturnPreferenceMessage('')
+    try{
+      const r=await supabase.rpc('agenda_return_preference',{p_slug:publicSlug,p_token:customer.token,p_preference:preference})
+      if(r.error){setReturnPreferenceMessage('Não foi possível salvar. Tente novamente.');return}
+      if(r.data==='saved'){
+        setCustomerReturnPreference(undefined)
+        setReturnPreferenceMessage(preference==='allow'?'Lembretes autorizados.':'Lembretes desativados.')
+      }else if(r.data==='no_booking'){
+        setCustomerReturnPreference(preference)
+        setReturnPreferenceMessage('Preferência selecionada. Será registrada na próxima reserva.')
+      }else setReturnPreferenceMessage('Não foi possível salvar. Tente novamente.')
+    }catch{setReturnPreferenceMessage('Não foi possível salvar. Tente novamente.')}
+    finally{setReturnPreferenceBusy(false)}
+  }
   const saveCustomer = (event: FormEvent) => {
     event.preventDefault()
     if (publicName.trim().length < 2 || !validCustomerPhone(publicPhone)) { setProfileError('Informe seu nome e um celular válido com DDD.'); return null }
-    const p = { name: publicName.trim(), phone: publicPhone.replace(/\D/g,''), token: customerToken() }
+    const p: CustomerDevice = { name: publicName.trim(), phone: publicPhone.replace(/\D/g,''), token: customerToken(), returnPreference: returnOptIn?'allow':undefined }
     try { localStorage.setItem('agenda-customer-v1:' + publicSlug, JSON.stringify(p)) } catch { setProfileError('Não foi possível salvar neste aparelho. Permita o armazenamento do navegador.'); return null }
     requestPersistentDeviceStorage()
     setCustomer(p); setPublicName(p.name); setPublicPhone(p.phone); setProfileError('')
@@ -267,7 +291,7 @@ function App() {
   const forgetCustomer = () => {
     if (!window.confirm('Remover os dados deste aparelho? O histórico vinculado a ele não poderá ser recuperado sem verificação adicional.')) return
     try { localStorage.removeItem('agenda-customer-v1:' + publicSlug) } catch { return }
-    setReturnDisabled(false); setCustomer(null); setPublicName(''); setPublicPhone(''); setCustomerHistory(null); setHistoryOpen(false); setHistoryError(''); setCutCustomerMemberships([]); setCutSelectedMembership('')
+    setReturnOptIn(false); setReturnPreferenceMessage(''); setCustomer(null); setPublicName(''); setPublicPhone(''); setCustomerHistory(null); setHistoryOpen(false); setHistoryError(''); setCutCustomerMemberships([]); setCutSelectedMembership('')
   }
   const openCustomerHistory = async () => {
     if (!customer || !publicSlug) return
@@ -276,7 +300,6 @@ function App() {
     if (error) setHistoryError('Não foi possível carregar seu histórico. Tente novamente.')
     else setCustomerHistory(data)
   }
-  const [returnDisabled,setReturnDisabled]=useState(false)
   const [publicNotes, setPublicNotes] = useState('')
   const [publicSuccess, setPublicSuccess] = useState<any>(null)
   const [galleryIndex, setGalleryIndex] = useState(0)
@@ -1661,9 +1684,9 @@ function App() {
         // Automatic return reminder for this booking; a customer's opt-out persists on the server.
         // A reminder failure must never undo or prevent a successful booking.
         try {
-          await supabase.rpc('agenda_return_register',{p_appointment:usingMembership?data:data.id,p_token:bookingCustomer.token,p_stop:returnDisabled})
+          const r=await supabase.rpc('agenda_return_register',{p_appointment:usingMembership?data:data.id,p_token:bookingCustomer.token,p_preference:bookingCustomer.returnPreference??null})
+          if(!r.error && r.data===true && bookingCustomer.returnPreference)setCustomerReturnPreference(undefined)
         } catch { /* reservation remains confirmed */ }
-        setReturnDisabled(false)
         setPublicSuccess(usingMembership?{id:data,starts_at:startAt,shop_name:publicShop.name}:data)
         if(usingMembership) await loadCutMemberships(publicShop.slug,bookingCustomer.token)
         setCutSelectedMembership('')
@@ -1702,7 +1725,6 @@ function App() {
           <span className="eyebrow">AGENDAMENTO SIMPLES E RÁPIDO</span>
           <h2>Reserve seu horário</h2>
           <p>Seus dados já estão salvos. Agora é só escolher serviço, profissional e horário.</p>
-          <p className="form-footnote">Se você ficar 15 dias sem retornar após este atendimento, a barbearia poderá enviar um lembrete único pelo WhatsApp. <button type="button" className="booking-inline-action" onClick={()=>setReturnDisabled(v=>!v)}>{returnDisabled?'Não receberei lembretes · desfazer':'Não receber lembretes'}</button></p>
         </div>
         <div className="booking-progress" aria-label={'Etapa ' + activeStep + ' de 4'}>
           {['Serviço', 'Profissional', 'Horário', 'Confirmar'].map((name, index) => (
@@ -1811,7 +1833,8 @@ function App() {
           placeholder="(00) 90000-0000" />
       </label>
       {profileError && <div className="alert alert-error" role="alert">{profileError}</div>}
-      <p className="booking-register-notice"><ShieldCheck size={16}/> Seus dados de acesso aos agendamentos ficam salvos neste navegador. Ao cadastrar, solicitaremos uma mensagem de boas-vindas para esse WhatsApp, se o número da barbearia estiver conectado. Esta mensagem é de atendimento, não uma promoção. Após confirmar seu horário, você também poderá receber um lembrete pelo WhatsApp cerca de uma hora antes do atendimento. Se não retornar em 15 dias, poderá receber um único convite para agendar novamente, com opção de deixar de receber.</p>
+      <p className="booking-register-notice"><ShieldCheck size={16}/> Seus dados de acesso aos agendamentos ficam salvos neste navegador. Ao cadastrar, solicitaremos uma mensagem de boas-vindas para esse WhatsApp, se o número da barbearia estiver conectado. Esta mensagem é de atendimento, não uma promoção. Após confirmar seu horário, você também poderá receber um lembrete pelo WhatsApp cerca de uma hora antes do atendimento.</p>
+      <label className="ak-opt"><input type="checkbox" checked={returnOptIn} onChange={e=>setReturnOptIn(e.target.checked)}/> Quero receber pelo WhatsApp um lembrete de retorno desta barbearia se passar 15 dias sem novo atendimento (opcional).</label>
       <button className="btn btn-primary btn-full booking-register-submit" type="submit">
         Salvar cadastro e agendar <ArrowRight size={17}/>
       </button>
@@ -1822,7 +1845,7 @@ function App() {
     const publicPageClass = 'booking-page booking-' + normalizePublicTheme(publicShop?.public_theme)
     if (busy && !publicShop && !error) return <main className={publicPageClass}><div className="booking-loading" role="status"><Brand/><LoaderCircle className="spin" size={25}/><p>Preparando seu agendamento...</p></div></main>
     if (publicSuccess) return <main className={publicPageClass}><section className="booking-card booking-success"><div className="success-icon"><CheckCircle2 size={36} /></div><span className="eyebrow">HORÁRIO RESERVADO</span><h1>{publicSuccess.status==='pending'?'Aguardando confirmação':'Agendamento confirmado!'}</h1><p>Seu horário na <strong>{publicSuccess.shop_name}</strong> foi registrado.</p><div className="booking-summary"><span><CalendarDays size={17} /> {formatDate(publicSuccess.starts_at)}</span><span><Clock3 size={17} /> {formatTime(publicSuccess.starts_at)}</span></div><ShopWhatsApp phone={publicShop?.phone} when={formatDate(publicSuccess.starts_at)+' às '+formatTime(publicSuccess.starts_at)}/><p className="muted">Guarde as informações do seu horário. Em caso de necessidade, entre em contato diretamente com a barbearia.</p><p><strong>Obrigado por escolher nossa barbearia!</strong></p><p className="muted">Esperamos você no horário agendado.</p><button className="btn btn-primary btn-full" type="button" onClick={() => {setPublicSuccess(null); setPublicNotes(''); void openCustomerHistory()}}>Ver meus agendamentos</button><button className="btn btn-outline btn-full" type="button" onClick={() => {setPublicSuccess(null); setPublicNotes('')}}>Voltar à barbearia</button></section></main>
-    return <main className={publicPageClass}><div className="booking-shell"><div className="booking-brand"><Brand /><span>AGENDAMENTO ONLINE</span></div>{publicShop ? <><header className="booking-heading" style={{ '--shop-accent': publicShop.theme_color || '#d9b77b' } as React.CSSProperties}><div className={"booking-hero" + (publicShop.cover_url ? " has-cover" : "")} style={publicShop.cover_url ? { backgroundImage: `linear-gradient(180deg, rgba(12,12,11,.36), rgba(12,12,11,.94)), url("${publicShop.cover_url}")` } : undefined}><div className="booking-hero-content">{publicShop.logo_url ? <img className="public-logo" src={publicShop.logo_url} alt={'Logo de ' + publicShop.name} /> : <div className="public-logo public-logo-fallback">{publicShop.name.slice(0, 1).toUpperCase()}</div>}<span className="eyebrow">AGENDA ONLINE</span><h1>{publicShop.name}</h1><LiveAvailability slug={publicShop.slug}/><p>{publicShop.description || 'Escolha o serviço, o profissional e o melhor horário para você.'}</p>{publicShop.address && <p className="public-address">{publicShop.address}</p>}{publicShop.services.length > 0 && publicShop.barbers.length > 0 && <a className="btn btn-primary public-booking-cta" href={customer ? '#booking-flow' : '#customer-register'}>{customer ? 'Agendar agora' : 'Começar agendamento'} <ArrowRight size={17}/></a>}</div></div></header><ShopWhatsApp phone={publicShop.phone}/>{error && <div className="alert alert-error">{error}</div>}{!customer ? renderPublicRegistration() : renderPublicBookingForm()}{customer && cutPublicPlans.length>0&&<section className="booking-card cut-public-panel" id="cut-subscription-plans"><div className="panel-title"><div><span className="eyebrow">OPCIONAL</span><h2>Assinatura mensal de cortes</h2><p>Peça seu plano e confirme o pagamento presencialmente na barbearia.</p></div><CalendarCheck size={23}/></div>
+    return <main className={publicPageClass}><div className="booking-shell"><div className="booking-brand"><Brand /><span>AGENDAMENTO ONLINE</span></div>{publicShop ? <><header className="booking-heading" style={{ '--shop-accent': publicShop.theme_color || '#d9b77b' } as React.CSSProperties}><div className={"booking-hero" + (publicShop.cover_url ? " has-cover" : "")} style={publicShop.cover_url ? { backgroundImage: `linear-gradient(180deg, rgba(12,12,11,.36), rgba(12,12,11,.94)), url("${publicShop.cover_url}")` } : undefined}><div className="booking-hero-content">{publicShop.logo_url ? <img className="public-logo" src={publicShop.logo_url} alt={'Logo de ' + publicShop.name} /> : <div className="public-logo public-logo-fallback">{publicShop.name.slice(0, 1).toUpperCase()}</div>}<span className="eyebrow">AGENDA ONLINE</span><h1>{publicShop.name}</h1><LiveAvailability slug={publicShop.slug}/><p>{publicShop.description || 'Escolha o serviço, o profissional e o melhor horário para você.'}</p>{publicShop.address && <p className="public-address">{publicShop.address}</p>}{publicShop.services.length > 0 && publicShop.barbers.length > 0 && <a className="btn btn-primary public-booking-cta" href={customer ? '#booking-flow' : '#customer-register'}>{customer ? 'Agendar agora' : 'Começar agendamento'} <ArrowRight size={17}/></a>}</div></div></header><ShopWhatsApp phone={publicShop.phone}/>{error && <div className="alert alert-error">{error}</div>}{customer&&<details className="booking-card" style={{padding:'12px 16px',marginBottom:12}}><summary>Preferências de contato (opcional)</summary><p className="muted">Receba um aviso único pelo WhatsApp após 15 dias sem atendimento, quando não houver outro horário marcado. Sua escolha vale para esta barbearia. Você também pode cancelar pelo link do próprio lembrete.</p><button type="button" className="btn btn-outline btn-sm" disabled={returnPreferenceBusy} onClick={()=>void changeCustomerReturnPreference('allow')}>Quero receber lembretes</button> <button type="button" className="btn btn-outline btn-sm" disabled={returnPreferenceBusy} onClick={()=>void changeCustomerReturnPreference('stop')}>Não quero receber</button>{returnPreferenceMessage&&<p role="status">{returnPreferenceMessage}</p>}{profileError&&<p role="alert">{profileError}</p>}</details>}{!customer ? renderPublicRegistration() : renderPublicBookingForm()}{customer && cutPublicPlans.length>0&&<section className="booking-card cut-public-panel" id="cut-subscription-plans"><div className="panel-title"><div><span className="eyebrow">OPCIONAL</span><h2>Assinatura mensal de cortes</h2><p>Peça seu plano e confirme o pagamento presencialmente na barbearia.</p></div><CalendarCheck size={23}/></div>
   <div className="cut-plans-grid">{cutPublicPlans.map(p=><article className="cut-plan-card" key={p.id}><strong>{p.name}</strong><b>{money(Number(p.price))}<small> / 30 dias</small></b><span>{p.cuts_per_month} corte(s) de {p.service_name||'serviço selecionado'} por período de 30 dias</span>{p.description&&<p>{p.description}</p>}<button type="button" className="btn btn-primary btn-full" disabled={cutPublicBusy||cutCustomerMemberships.some(m=>m.status==='pending'||m.status==='active'&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now())} onClick={()=>void requestCutMembership(p.id)}>Solicitar assinatura</button></article>)}</div>
   <label>Forma de pagamento na barbearia<select value={cutRequestMethod} onChange={e=>setCutRequestMethod(e.target.value)}><option value="pix">PIX presencial (QR Code da barbearia)</option><option value="dinheiro">Dinheiro presencial</option><option value="cartao_presencial">Cartão na maquininha da barbearia</option></select></label>
   <p className="muted">Solicitar não ativa o plano nem processa a cobrança. O funcionário confirma o recebimento no painel antes de liberar os cortes.</p>

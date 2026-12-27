@@ -51,8 +51,8 @@ pelo controle de uso existente.
 
 ## Repescagem
 
-O retorno automático é registrado para novas reservas pelo cliente, com aviso
-informativo e opção de não receber. O envio único ocorre após 15 dias do
+O retorno automático é registrado para novas reservas pelo cliente, com autorização
+voluntária registrada uma única vez fora do checkout. O envio único ocorre após 15 dias do
 atendimento concluído, se não houver outro horário válido. Lembretes de 30 dias
 já solicitados mantêm o prazo original. Não há disparo retroativo em massa.
 O link privado de descadastro bloqueia futuros lembretes para aquele telefone

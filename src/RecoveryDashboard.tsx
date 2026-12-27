@@ -76,7 +76,7 @@ export function RecoveryDashboard({shopId}:{shopId:string}) {
    {returns?.return_suggestions.map(r=><article className="ak-recovery-row" key={r.id}><span className="manage-avatar"><Clock3 size={18}/></span><div><strong>{r.name}</strong><small>Última visita há {r.days} dias</small></div><span className="ak-recovery-badge">{r.state==='waiting'?'Aguardando lembrete':r.state==='failed'?'Falha no envio':'Envio não confirmado'}</span></article>)}
    {returns&&!returns.return_suggestions.length&&<p className="muted">Nenhum lembrete pendente no momento.</p>}
    {returns&&returns.return_suggestion_count>returns.return_suggestions.length&&<p className="muted">Exibindo as oportunidades mais antigas.</p>}
-   <p className="muted">O CRM é informativo. O retorno automático vale para novas reservas, respeita quem optou por não receber e não envia novamente se já houver outro horário.</p>
+   <p className="muted">O CRM é informativo. O retorno automático vale para clientes que autorizaram uma vez, sem pedir confirmação a cada reserva. Não enviamos se houver novo horário ou se o cliente cancelou os lembretes.</p>
   </section>
  </section>
 }
