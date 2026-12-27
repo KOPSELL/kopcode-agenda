@@ -1,5 +1,6 @@
 import {Rewards,Stamps} from './Rewards'
 import { ChristmasGreeting } from './ChristmasGreeting'
+import { WhatsAppAiDashboard } from './WhatsAppAiDashboard'
 import {PanelTheme,WeekBrief} from './WeekBrief'
 import { OwnerReports } from './OwnerReports'
 import Landing from './Landing'
@@ -1993,6 +1994,7 @@ function App() {
   <p className="muted">A liberação do plano depende da confirmação oficial do Mercado Pago, não do retorno para esta página.</p>
 </div></section>}{tab === 'whatsapp-ai' && <section className="content-section">
   <div className="page-intro"><div><span className="eyebrow">AUTOMAÇÃO DE ATENDIMENTO</span><h2>IA WhatsApp</h2><p>Conecte o número da sua barbearia e acompanhe a sessão da atendente virtual.</p></div></div>
+  <WhatsAppAiDashboard key={shop.id} shopId={shop.id} connected={whatsappConnected} connectionState={whatsappConnectionState} masked={whatsappLinkedMasked} connectionBusy={whatsappBusy} onVerify={()=>void connectWhatsApp('status')}>
   <section className="panel settings-panel">
     <div className="ai-guide-intro"><div className="ai-guide-icon"><QrCode size={25}/></div><div><h3>Conectar WhatsApp à IA</h3><p>Escolha QR Code ou código pelo número. Esta área é exclusiva da conexão do WhatsApp e não controla notificações push do aplicativo.</p></div></div>
     <div className="settings-share whatsapp-connect-panel">
@@ -2087,6 +2089,7 @@ function App() {
   {whatsappInstance && <small className="whatsapp-instance-label">Instância: {whatsappInstance}</small>}
 </div>
   </section>
+  </WhatsAppAiDashboard>
 </section>}{tab === 'notifications' && <section className="content-section push-guide-section">
   <div className="page-intro"><div><span className="eyebrow">AVISOS NO CELULAR</span><h2>Notificações</h2><p>Instale a agenda como aplicativo e receba alertas de agendamentos no seu telefone.</p></div><Bell size={24}/></div>
   <section className="panel push-activation-card">
