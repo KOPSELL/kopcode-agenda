@@ -3,6 +3,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Plus, RefreshCw, X, Me
 import { dateShift, makeAgendaGrid, minuteLabel, nationalPhone, statusLabel } from './agendaGridModel'
 import type { AgendaStatus, GridAppointment, GridBarber, GridDay, GridService } from './agendaGridModel'
 import './agenda-grid.css'
+import { AgendaFullscreenPanel } from './AgendaFullscreenPanel'
 
 const formatTime = (iso: string) => new Intl.DateTimeFormat('pt-BR', {hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo'}).format(new Date(iso))
 const formatDate = (date: string) => new Intl.DateTimeFormat('pt-BR', {weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC'}).format(new Date(date + 'T12:00:00Z'))
@@ -42,9 +43,10 @@ export function AgendaGrid({ date, today, onDate, config, barbers, services, app
     setDetailId('')
   }
 
-  return <section className="panel agenda-grid-panel">
+  return <AgendaFullscreenPanel className="panel agenda-grid-panel" label="Grade diária de agendamentos">{fullscreenToggle => <>
     <div className="agenda-grid-toolbar">
       <div className="agenda-day-heading"><span className="agenda-day-icon"><CalendarDays size={22}/></span><div><h3>{formatDate(date)}</h3><p>{date === today ? 'Hoje' : 'Agenda do dia'}</p></div></div>
+      {fullscreenToggle}
       <div className="agenda-day-controls">
         <button type="button" className="btn btn-outline agenda-nav-button" aria-label="Dia anterior" onClick={() => changeDay(dateShift(date, -1))}><ChevronLeft size={18}/></button>
         <input aria-label="Escolher dia" type="date" value={date} onChange={e => changeDay(e.target.value)}/>
@@ -104,5 +106,5 @@ export function AgendaGrid({ date, today, onDate, config, barbers, services, app
         {(detail.status === 'pending' || detail.status === 'confirmed') && onEdit && <button className="btn btn-primary" type="button" onClick={() => { setDetailId(''); onEdit(detail) }}>Editar agendamento</button>}
       </section>
     </div>}
-  </section>
+  </>}</AgendaFullscreenPanel>
 }

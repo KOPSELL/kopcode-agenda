@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { Activity, Bot, CalendarClock, CheckCircle2, ChevronDown, CircleAlert, Clock3, MessageCircle, RefreshCw, Settings, Users } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Bot, CalendarClock, CheckCircle2, CircleAlert, Clock3, MessageCircle, RefreshCw, Users } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import './whatsapp-ai-dashboard.css'
 
@@ -12,15 +12,14 @@ type Summary = {
 }
 const dateTime = (value:string|null|undefined) => value ? new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(new Date(value)) : 'Sem registro'
 const num = (value:number|undefined) => value===undefined ? '—' : Number(value).toLocaleString('pt-BR')
-export function WhatsAppAiDashboard({shopId,connected,connectionState,masked,connectionBusy,onVerify,children}:{
-  shopId:string;connected:boolean;connectionState:string;masked:string;connectionBusy:boolean;onVerify:()=>void;children:ReactNode
+export function WhatsAppAiDashboard({shopId,connected,connectionState,masked,connectionBusy}:{
+  shopId:string;connected:boolean;connectionState:string;masked:string;connectionBusy:boolean
 }) {
   const [days,setDays]=useState(7)
   const [data,setData]=useState<Summary|null>(null)
   const [error,setError]=useState(false)
   const [loading,setLoading]=useState(true)
   const [refresh,setRefresh]=useState(0)
-  const [manage,setManage]=useState(false)
   useEffect(()=>{
     let active=true, pending=false
     setLoading(true);setError(false);setData(null)
@@ -32,7 +31,6 @@ export function WhatsAppAiDashboard({shopId,connected,connectionState,masked,con
         if(!active)return
         if(problem||!result){setError(true);return}
         setData(result as Summary);setError(false)
-        if(!result.connection?.registered)setManage(true)
       }catch{if(active)setError(true)}
       finally{pending=false;if(active)setLoading(false)}
     }
@@ -54,12 +52,8 @@ export function WhatsAppAiDashboard({shopId,connected,connectionState,masked,con
   ]
   return <div className="wa-ai-dashboard">
     <section className="panel wa-ai-overview">
-      <div className="wa-ai-header"><div className="wa-ai-emblem"><Bot size={26}/></div><div><h3>Minha atendente virtual</h3><span className={'wa-ai-state '+(confirmed?'verified':registered?'saved':'')}><i/>{status}{confirmed&&masked?' · '+masked:''}</span></div></div>
+      <div className="wa-ai-header"><div className="wa-ai-emblem"><Bot size={26}/></div><div><h3>Minha IA · Atendente virtual</h3><span className={'wa-ai-state '+(confirmed?'verified':registered?'saved':'')}><i/>{status}{confirmed&&masked?' · '+masked:''}</span></div></div>
       {registered&&<p className="wa-ai-registration">Vínculo salvo em {dateTime(data?.connection.registered_at)}. O cadastro permanece salvo ao sair do painel.</p>}
-      <div className="wa-ai-toolbar">
-        <button type="button" className="btn btn-outline btn-sm" onClick={onVerify} disabled={connectionBusy}><Activity size={15}/> Verificar conexão</button>
-        <button type="button" className="btn btn-outline btn-sm" onClick={()=>setManage(!manage)} aria-expanded={manage||(!registered&&!loading)}><Settings size={15}/> {manage?'Ocultar configuração':'Gerenciar conexão'} <ChevronDown size={14}/></button>
-      </div>
       {registered&&!confirmed&&!connectionBusy&&<small className="wa-ai-muted">O vínculo registrado não comprova que a sessão está online. Verifique a conexão para confirmar.</small>}
     </section>
     <section className="panel wa-ai-performance">
@@ -87,6 +81,5 @@ export function WhatsAppAiDashboard({shopId,connected,connectionState,masked,con
       {data.return_suggestion_count>data.return_suggestions.length&&<small className="wa-ai-muted">Exibindo as {data.return_suggestions.length} oportunidades mais antigas.</small>}
       <p className="wa-ai-muted">Sugestão: convide o cliente a reservar um novo horário pelo link da barbearia, quando houver autorização. Verifique o estado do lembrete antes de entrar em contato.</p>
     </section>}
-    <div hidden={!(manage||(!registered&&!loading))}>{children}</div>
   </div>
 }

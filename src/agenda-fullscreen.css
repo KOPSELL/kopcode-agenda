@@ -1,0 +1,24 @@
+.agenda-fullscreen-toggle{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;gap:6px;min-height:38px;white-space:nowrap;font-size:12px}
+.agenda-fullscreen-toggle svg{flex-shrink:0}
+.agenda-fullscreen-toggle.is-expanded{border-color:var(--gold);color:var(--gold)}
+.agenda-grid-toolbar>.agenda-fullscreen-toggle{order:2}
+.agenda-grid-toolbar>.agenda-day-controls{order:1;margin-left:auto}
+.panel.agenda-fullscreen-active{position:fixed;inset:0;z-index:1000;width:100%;max-width:none;max-height:none;height:100vh;height:100dvh;box-sizing:border-box;margin:0;border:0;border-radius:0;display:flex;flex-direction:column;gap:0;overflow:auto;overscroll-behavior:contain;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:var(--panel,#191917)}
+.agenda-fullscreen-active>.agenda-grid-toolbar,.agenda-fullscreen-active>.agenda-professional-filter,.agenda-fullscreen-active>.agenda-grid-stats,.agenda-fullscreen-active>.agenda-grid-meta,.agenda-fullscreen-active>.agenda-closed-message,.agenda-fullscreen-active>.agenda-grid-hint{flex-shrink:0}
+.agenda-fullscreen-active>.agenda-grid-scroll{flex:1 1 auto;min-height:min(180px,45vh);max-height:none;overflow:auto;overscroll-behavior:contain}
+.agenda-fullscreen-active>.agenda-grid-hint{margin-top:4px}
+.agenda-fullscreen-active .agenda-grid-table thead th{top:0}
+.agenda-fullscreen-active.appointment-history-panel>.panel-title,.agenda-fullscreen-active>.appointment-sheet-heading,.agenda-fullscreen-active>.appointment-sheet-filters,.agenda-fullscreen-active>.appointment-sheet-summary{flex-shrink:0}
+.agenda-fullscreen-active>.appointment-sheet-heading{margin:8px 0}
+.agenda-fullscreen-active>.appointment-sheet-filters{gap:8px;margin-bottom:8px}
+.agenda-fullscreen-active>.appointment-sheet-scroll{flex:1 1 auto;min-height:min(180px,45vh);overflow:auto;width:100%;max-width:100%;margin:0}
+.agenda-fullscreen-active .appointment-sheet-table thead th{position:sticky;top:0;z-index:2}
+@media(max-width:760px){
+  .agenda-grid-toolbar>.agenda-fullscreen-toggle{order:1;margin-left:auto}
+  .agenda-grid-toolbar>.agenda-day-controls{order:2;margin-left:0}
+  .panel.agenda-fullscreen-active{padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+  .agenda-fullscreen-active>.agenda-grid-hint:last-of-type{display:none}
+  .agenda-fullscreen-active>.appointment-sheet-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .agenda-fullscreen-active>.appointment-sheet-filters>*{min-width:0}
+  .agenda-fullscreen-active>.appointment-sheet-heading .appointment-sheet-actions{gap:5px}
+}
