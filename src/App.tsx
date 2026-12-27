@@ -1,5 +1,6 @@
 import {Rewards,Stamps} from './Rewards'
 import { ChristmasGreeting } from './ChristmasGreeting'
+import { NotificationScopePicker } from './NotificationScopePicker'
 import { WhatsAppAiDashboard } from './WhatsAppAiDashboard'
 import {PanelTheme,WeekBrief} from './WeekBrief'
 import { OwnerReports } from './OwnerReports'
@@ -321,6 +322,8 @@ function App() {
   const [notificationSubscribed, setNotificationSubscribed] = useState(false)
   const [notificationBusy, setNotificationBusy] = useState(false)
   const [notificationMessage, setNotificationMessage] = useState('')
+  const [notificationScopeOpen, setNotificationScopeOpen] = useState(false)
+  const [notificationScope, setNotificationScope] = useState<{barberId:string|null;configured:boolean}|null>(null)
 
   const pushSdk = useRef<any>(null)
   const pushLock = useRef(false)
@@ -410,17 +413,19 @@ function App() {
     disabled_by_shop: 'As notificações deste profissional estão desativadas pela barbearia.',
     provider_unavailable: 'Não foi possível consultar o serviço de notificações agora. Tente verificar novamente.',
     test_rejected: 'O serviço recusou a notificação de teste. Sincronize o aparelho e tente novamente.',
+    invalid_scope: 'O profissional selecionado não está disponível nesta barbearia. Escolha novamente.',
   } as Record<string,string>)[reason || ''] || 'Não foi possível confirmar o vínculo deste aparelho. Tente novamente.'
 
-  const checkPushServer = async (os:any, action: 'status' | 'test' = 'status') => {
+  type PushResult = { verified: boolean; reason?: string; testAccepted?: boolean; barber_id?:string|null; scope_configured?:boolean }
+  const checkPushServer = async (os:any, action: 'status' | 'test' | 'configure' = 'status', barberId?:string|null) => {
     const { data, error } = await supabase.functions.invoke('onesignal-new-appointment', {
-      body: { action, subscription_id: os.User?.PushSubscription?.id },
+      body: { action, barbershop_id:shop?.id, subscription_id: os.User?.PushSubscription?.id, ...(action==='configure'?{barber_id:barberId}:{}) },
     })
     if (error) throw error
-    return data as { verified: boolean; reason?: string; testAccepted?: boolean }
+    return data as PushResult
   }
 
-  const runPushCheck = async (action: 'status' | 'activate' | 'test') => {
+  const runPushCheck = async (action: 'status' | 'activate' | 'test', requestedBarber?:string|null) => {
     if (!pushAccount || pushUser.current !== pushAccount || pushLock.current) return
     if (!('Notification' in window) || !('serviceWorker' in navigator)) {
       setNotificationPermission('unsupported')
@@ -457,15 +462,15 @@ function App() {
         setNotificationMessage('Permita as notificações para receber novos agendamentos.')
         return
       }
-      let result: { verified: boolean; reason?: string; testAccepted?: boolean } = { verified: false, reason: 'subscription_pending' }
+      let result: PushResult = { verified: false, reason: 'subscription_pending' }
       const tries = action === 'activate' ? 8 : 1
       let relinked = false
       for (let attempt=0; attempt<tries; attempt++) {
         if (!current()) return
         if (await hasAgendaPush(os) && os.User?.externalId === pushAccount) {
-          result = await checkPushServer(os, action === 'test' ? 'test' : 'status')
+          result = await checkPushServer(os, action === 'test' ? 'test' : action==='activate'&&requestedBarber!==undefined?'configure':'status', requestedBarber)
           if (!current()) return
-          if (result.verified || ['disabled_by_shop','provider_unavailable','test_rejected'].includes(result.reason || '')) break
+          if (result.verified || ['disabled_by_shop','provider_unavailable','test_rejected','invalid_scope'].includes(result.reason || '')) break
           // A stale local login can look correct even when OneSignal lost the alias.
           // Explicit activation rebuilds the association once, never prompts on its own.
           if (action === 'activate' && !relinked && result.reason === 'account_not_linked') {
@@ -481,11 +486,12 @@ function App() {
       }
       if (!current()) return
       setNotificationSubscribed(result.verified === true)
+      if(result.verified && result.barber_id!==undefined) setNotificationScope({barberId:result.barber_id,configured:result.scope_configured===true})
       if (action === 'test' && result.testAccepted) {
         setLastPushTest(Date.now())
         setNotificationMessage('Teste aceito pelo OneSignal! Confira se o alerta chegou neste aparelho. Se não chegar, revise os ajustes e o modo Foco.')
       } else if (action === 'test' || !result.verified) setNotificationMessage(providerMessage(result.reason))
-      else if (action === 'activate') setNotificationMessage('Aparelho confirmado no OneSignal. Envie uma notificação de teste para conferir a entrega.')
+      else if (action === 'activate') setNotificationMessage(requestedBarber!==undefined?'Preferência salva neste aparelho. Envie uma notificação de teste para conferir a entrega.':'Aparelho confirmado no OneSignal. Envie uma notificação de teste para conferir a entrega.')
     } catch (error) {
       console.warn('Falha ao verificar notificações',error)
       if (current()) {
@@ -500,7 +506,10 @@ function App() {
   }
 
   const getPushStatus = () => { void runPushCheck('status') }
-  const enablePushNotifications = () => { void runPushCheck('activate') }
+  const enablePushNotifications = () => {
+    if(barberProfile) void runPushCheck('activate')
+    else setNotificationScopeOpen(true)
+  }
   const sendPushTest = () => {
     if (Date.now()-lastPushTest<120000) { setNotificationMessage('Aguarde dois minutos para enviar outro teste.'); return }
     void runPushCheck('test')
@@ -508,6 +517,8 @@ function App() {
 
   useEffect(() => {
     setNotificationSubscribed(false)
+    setNotificationScope(null)
+    setNotificationScopeOpen(false)
     if (!pushAccount) return
     setNotificationDevice(isIphoneDevice() ? 'iphone' : 'android')
     if (!('Notification' in window) || !('serviceWorker' in navigator)) { setNotificationPermission('unsupported'); return }
@@ -1834,7 +1845,7 @@ function App() {
       {barberSection==='notifications'?<section className="content-section push-guide-section">
   <div className="page-intro"><div><span className="eyebrow">AVISOS NO CELULAR</span><h2>Notificações</h2><p>Instale a agenda como aplicativo e receba alertas de agendamentos no seu telefone.</p></div><Bell size={24}/></div>
   <section className="panel push-activation-card">
-    <div className="push-activation-heading"><div className="push-activation-icon"><Bell size={24}/></div><div><h3>Ativar notificações neste aparelho</h3><p>Essa configuração é individual. Cada barbeiro deve ativar no próprio celular, usando seu login.</p></div></div>
+    <div className="push-activation-heading"><div className="push-activation-icon"><Bell size={24}/></div><div><h3>Ativar notificações neste aparelho</h3><p>Este login recebe apenas notificações dos seus próprios agendamentos. Ative em cada aparelho que desejar usar.</p></div></div>
     <div className="push-status-line" role="status">
       <span className={'push-status-dot '+(notificationSubscribed?'is-on':notificationPermission==='denied'?'is-off':'')}/>
       <strong>{notificationSubscribed?'Aparelho vinculado ao OneSignal':notificationPermission==='denied'?'Notificações bloqueadas':notificationPermission==='unsupported'?'Navegador incompatível':notificationPermission==='granted'?'Permissão concedida, inscrição pendente':'Notificações ainda não ativadas'}</strong>
@@ -2093,17 +2104,19 @@ function App() {
 </section>}{tab === 'notifications' && <section className="content-section push-guide-section">
   <div className="page-intro"><div><span className="eyebrow">AVISOS NO CELULAR</span><h2>Notificações</h2><p>Instale a agenda como aplicativo e receba alertas de agendamentos no seu telefone.</p></div><Bell size={24}/></div>
   <section className="panel push-activation-card">
-    <div className="push-activation-heading"><div className="push-activation-icon"><Bell size={24}/></div><div><h3>Ativar notificações neste aparelho</h3><p>Essa configuração é individual. Cada barbeiro deve ativar no próprio celular, usando seu login.</p></div></div>
+    <div className="push-activation-heading"><div className="push-activation-icon"><Bell size={24}/></div><div><h3>Ativar notificações neste aparelho</h3><p>Escolha os agendamentos que devem chegar neste aparelho. Cada celular pode receber alertas de um profissional diferente.</p></div></div>
     <div className="push-status-line" role="status">
       <span className={'push-status-dot '+(notificationSubscribed?'is-on':notificationPermission==='denied'?'is-off':'')}/>
       <strong>{notificationSubscribed?'Aparelho vinculado ao OneSignal':notificationPermission==='denied'?'Notificações bloqueadas':notificationPermission==='unsupported'?'Navegador incompatível':notificationPermission==='granted'?'Permissão concedida, inscrição pendente':'Notificações ainda não ativadas'}</strong>
     </div>
+    <div className="push-scope-summary"><Users size={19}/><div><small>Receber neste aparelho</small><strong>{notificationScope?notificationScope.barberId?(barbers.find(b=>b.id===notificationScope.barberId&&b.active)?.name||'Profissional indisponível'):'Todos os barbeiros':notificationSubscribed?'Todos os barbeiros (padrão)':'Escolha ao ativar'}</strong></div>{notificationSubscribed&&<button type="button" className="btn btn-outline btn-sm" disabled={notificationBusy||!pushReady} onClick={()=>setNotificationScopeOpen(true)}>Alterar</button>}</div>
     <div className="push-activation-actions">
-      <button type="button" className="btn btn-primary" disabled={notificationBusy||!pushReady||notificationPermission==='unsupported'} onClick={enablePushNotifications}>{notificationBusy?<LoaderCircle className="spin" size={16}/>:<Bell size={16}/>} {notificationBusy?'Ativando...':notificationSubscribed?'Sincronizar aparelho':'Ativar notificações'}</button>
+      <button type="button" className="btn btn-primary" disabled={notificationBusy||!pushReady||notificationPermission==='unsupported'} onClick={enablePushNotifications}>{notificationBusy?<LoaderCircle className="spin" size={16}/>:<Bell size={16}/>} {notificationBusy?'Ativando...':notificationSubscribed?'Configurar notificações':'Ativar notificações'}</button>
       <button type="button" className="btn btn-outline" disabled={notificationBusy||!pushReady} onClick={getPushStatus}><CheckCircle2 size={16}/> Verificar status</button>
       <button type="button" className="btn btn-outline" disabled={!notificationSubscribed||notificationBusy} onClick={sendPushTest}><Bell size={16}/> Enviar notificação de teste</button>
     </div>
     {notificationMessage&&<p className="push-feedback">{notificationMessage}</p>}
+    {notificationScopeOpen&&<NotificationScopePicker key={shop.id} barbers={barbers} initial={notificationScope?.barberId??null} onClose={()=>setNotificationScopeOpen(false)} onConfirm={barberId=>{setNotificationScopeOpen(false);void runPushCheck('activate',barberId)}}/>}
     {isIphoneDevice()&&!isStandaloneApp()&&<p className="push-important"><AlertTriangle size={17}/> No iPhone, primeiro abra o AgendaKopcode pelo ícone da Tela de Início. O Safari aberto em uma aba não consegue receber os alertas push deste aplicativo.</p>}
   </section>
   <section className="panel push-tutorial-panel">

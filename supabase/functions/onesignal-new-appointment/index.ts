@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { chooseTargets, pushSubscriptions, uuid } from "./targeting.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "https://agenda.kopcode.com.br",
@@ -9,11 +10,10 @@ const corsHeaders = {
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { ...corsHeaders, "Content-Type": "application/json" },
 });
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // OneSignal can answer HTTP 200 even when the targeted accounts are invalid.
 function deliveryResult(result: any, recipients: string[]) {
-  const invalid = result?.errors?.invalid_aliases?.external_id;
+  const invalid = result?.errors?.invalid_subscription_ids ?? result?.errors?.invalid_player_ids ?? result?.errors?.invalid_aliases?.external_id;
   const rejected = Array.isArray(invalid) ? recipients.filter(id => invalid.includes(id)).length : 0;
   const accepted = typeof result?.id === "string" && result.id.length > 0
     ? Math.max(0, recipients.length - rejected) : 0;
@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
     // Browser calls can only verify or test their own authenticated subscription.
     // They cannot submit appointment webhook events or choose another account.
     if (!isWebhook) {
-      if (!["status", "test"].includes(payload?.action)) return json({ error: "Unauthorized" }, 401);
+      if (!["status", "test", "configure"].includes(payload?.action)) return json({ error: "Unauthorized" }, 401);
       const { data: auth, error: authError } = await supabase.auth.getUser(token!);
       if (authError || !auth?.user) return json({ error: "Sessão inválida" }, 401);
       const userId = auth.user.id;
@@ -72,9 +72,15 @@ Deno.serve(async (req) => {
       if (typeof subscriptionId !== "string" || !uuid.test(subscriptionId)) {
         return json({ verified: false, reason: "subscription_pending" });
       }
+      const requestedShop = payload?.barbershop_id;
+      if ((requestedShop != null && (typeof requestedShop !== "string" || !uuid.test(requestedShop))) ||
+          (payload.action === "configure" && !requestedShop)) return json({ verified: false, reason: "invalid_scope" });
+      // Old clients can still check their current account without a shop ID.
+      let ownerQuery = supabase.from("barbershops").select("id").eq("owner_id", userId);
+      let staffQuery = supabase.from("barbers").select("id,barbershop_id,notifications_enabled").eq("user_id", userId).eq("active", true);
+      if (requestedShop) { ownerQuery = ownerQuery.eq("id", requestedShop); staffQuery = staffQuery.eq("barbershop_id", requestedShop); }
       const [owned, professional] = await Promise.all([
-        supabase.from("barbershops").select("id").eq("owner_id", userId).limit(1).maybeSingle(),
-        supabase.from("barbers").select("id,notifications_enabled").eq("user_id", userId).eq("active", true).limit(1).maybeSingle(),
+        ownerQuery.limit(1).maybeSingle(),staffQuery.limit(1).maybeSingle(),
       ]);
       if (owned.error || professional.error) throw owned.error || professional.error;
       if (!owned.data && !professional.data) return json({ error: "Acesso restrito à equipe" }, 403);
@@ -97,7 +103,36 @@ Deno.serve(async (req) => {
       if (subscription.enabled !== true || !subscription.token) {
         return json({ verified: false, reason: "subscription_pending" });
       }
-      if (payload.action === "status") return json({ verified: true });
+      const shopId = owned.data?.id || professional.data?.barbershop_id;
+      let scopeBarberId: string | null = professional.data?.id || null;
+      let scopeConfigured = !owned.data;
+      if (owned.data) {
+        if (payload.action === "configure") {
+          const choice = payload?.barber_id;
+          if (choice !== null && (typeof choice !== "string" || !uuid.test(choice))) return json({ verified: false, reason: "invalid_scope" });
+          if (choice !== null) {
+            const selected = await supabase.from("barbers").select("id").eq("id", choice).eq("barbershop_id", shopId).eq("active", true).maybeSingle();
+            if (selected.error) throw selected.error;
+            if (!selected.data) return json({ verified: false, reason: "invalid_scope" });
+          }
+          const saved = await supabase.from("agenda_push_device_preferences").upsert({
+            barbershop_id: shopId, user_id: userId, subscription_id: subscriptionId, barber_id: choice, updated_at: new Date().toISOString(),
+          }, { onConflict: "barbershop_id,user_id,subscription_id" });
+          if (saved.error) throw saved.error;
+          scopeBarberId = choice;
+          scopeConfigured = true;
+        } else {
+          const pref = await supabase.from("agenda_push_device_preferences").select("barber_id").eq("barbershop_id", shopId).eq("user_id", userId).eq("subscription_id", subscriptionId).maybeSingle();
+          if (pref.error) throw pref.error;
+          scopeBarberId = pref.data?.barber_id ?? null;
+          scopeConfigured = Boolean(pref.data);
+        }
+      } else if (payload.action === "configure" && payload?.barber_id !== scopeBarberId) {
+        // A professional account is always restricted to its own bookings.
+        return json({ verified: false, reason: "invalid_scope" });
+      }
+      const scope = { barber_id: scopeBarberId, scope_configured: scopeConfigured };
+      if (payload.action !== "test") return json({ verified: true, ...scope });
       const test = await fetch("https://api.onesignal.com/notifications", {
         method: "POST", headers,
         body: JSON.stringify({
@@ -113,9 +148,9 @@ Deno.serve(async (req) => {
       const testResult = await test.json().catch(() => ({}));
       if (!test.ok || !deliveryResult(testResult, [subscriptionId]).success) {
         console.warn("OneSignal test rejected", test.status);
-        return json({ verified: true, testAccepted: false, reason: "test_rejected" });
+        return json({ verified: true, ...scope, testAccepted: false, reason: "test_rejected" });
       }
-      return json({ verified: true, testAccepted: true });
+      return json({ verified: true, ...scope, testAccepted: true });
     }
 
     const appointmentId = payload?.record?.id;
@@ -162,11 +197,25 @@ Deno.serve(async (req) => {
       dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo",
     }).format(new Date(appointment.starts_at));
 
-    const recipients = [shop.owner_id];
-    if (barber?.active && barber.user_id && barber.notifications_enabled !== false) recipients.push(barber.user_id);
-
-    const targets = [...new Set(recipients)];
+    // Resolve the live subscriptions on each eligible account; never send via
+    // the broad owner's external_id alias after per-device filters exist.
+    const headers = { "Authorization": `Key ${oneSignalApiKey}`, "Content-Type": "application/json" };
+    const loadIds = async (userId: string) => {
+      const lookup = await fetch(`https://api.onesignal.com/apps/${oneSignalAppId}/users/by/external_id/${encodeURIComponent(userId)}`, { headers, signal: AbortSignal.timeout(8000) });
+      if (lookup.status === 404) return [];
+      if (!lookup.ok) throw new Error("OneSignal recipient lookup failed: " + lookup.status);
+      return pushSubscriptions(await lookup.json(), userId);
+    };
+    const staffUser = barber?.active && barber?.user_id && barber.notifications_enabled !== false ? barber.user_id : null;
+    const [ownerIds,staffIds,prefs] = await Promise.all([
+      loadIds(shop.owner_id),
+      staffUser && staffUser !== shop.owner_id ? loadIds(staffUser) : Promise.resolve([]),
+      supabase.from("agenda_push_device_preferences").select("subscription_id,barber_id").eq("barbershop_id",shop.id).eq("user_id",shop.owner_id),
+    ]);
+    if (prefs.error) throw prefs.error;
+    const targets = chooseTargets(ownerIds,staffIds,prefs.data || [],appointment.barber_id,staffUser===shop.owner_id);
     const barberHasLogin = Boolean(barber?.user_id);
+    if (!targets.length) return json({ success: true, skipped: "No eligible push subscriptions", recipients_count: 0 });
     const response = await fetch("https://api.onesignal.com/notifications", {
       method: "POST",
       headers: {
@@ -180,7 +229,7 @@ Deno.serve(async (req) => {
           en: `${appointment.client_name} booked ${service?.name || "a service"} on ${date} with ${barber?.name || "your professional"}.`,
           pt: `${appointment.client_name} marcou ${service?.name || "um serviço"} em ${date} com ${barber?.name || "seu profissional"}.`,
         },
-        include_aliases: { external_id: targets },
+        include_subscription_ids: targets,
         target_channel: "push",
         url: "https://agenda.kopcode.com.br/",
         idempotency_key: appointment.id,
@@ -207,3 +256,4 @@ Deno.serve(async (req) => {
     return new Response("Internal server error", { status: 500, headers: corsHeaders });
   }
 });
+
