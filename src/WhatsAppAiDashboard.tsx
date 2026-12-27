@@ -75,11 +75,11 @@ export function WhatsAppAiDashboard({shopId,connected,connectionState,masked,con
       </>}
     </section>
     {data&&!error&&<section className="panel wa-ai-returns">
-      <div className="wa-ai-section-heading"><div><h3><CalendarClock size={19}/> Sugestões de repescagem</h3><p>Clientes sem novo horário após 30 dias.</p></div><span className="wa-ai-count">{num(data.return_suggestion_count)} sugestões</span></div>
-      <div className="wa-ai-notice"><Clock3 size={17}/><span>{num(data.inactive_customers)} cliente(s) no CRM sem visita há 30 dias ou mais. A lista abaixo inclui somente quem solicitou o lembrete no agendamento e ainda não tem novo horário. Nenhum envio adicional é disparado automaticamente por este painel.</span></div>
-      {data.return_suggestions.length?<div className="wa-ai-return-list">{data.return_suggestions.map(item=><article key={item.id}><div className="wa-ai-person-icon"><Users size={17}/></div><div><strong>{item.name}</strong><small>Última visita há {item.days} dias</small></div><span>{item.state==='waiting'?'Aguardando lembrete':item.state==='failed'?'Falha no envio':'Envio não confirmado'}</span></article>)}</div>:<p className="wa-ai-empty">Nenhum lembrete autorizado pendente para sugerir no momento.</p>}
+      <div className="wa-ai-section-heading"><div><h3><CalendarClock size={19}/> Sugestões de repescagem</h3><p>Clientes sem novo horário após 15 dias.</p></div><span className="wa-ai-count">{num(data.return_suggestion_count)} sugestões</span></div>
+      <div className="wa-ai-notice"><Clock3 size={17}/><span>{num(data.inactive_customers)} cliente(s) no CRM sem visita há 15 dias ou mais. A lista abaixo inclui lembretes de retorno registrados, somente com autorização registrada, respeitando o descadastro e novas reservas. Nenhum envio adicional é disparado automaticamente por este painel.</span></div>
+      {data.return_suggestions.length?<div className="wa-ai-return-list">{data.return_suggestions.map(item=><article key={item.id}><div className="wa-ai-person-icon"><Users size={17}/></div><div><strong>{item.name}</strong><small>Última visita há {item.days} dias</small></div><span>{item.state==='waiting'?'Aguardando lembrete':item.state==='failed'?'Falha no envio':'Envio não confirmado'}</span></article>)}</div>:<p className="wa-ai-empty">Nenhum lembrete pendente para sugerir no momento.</p>}
       {data.return_suggestion_count>data.return_suggestions.length&&<small className="wa-ai-muted">Exibindo as {data.return_suggestions.length} oportunidades mais antigas.</small>}
-      <p className="wa-ai-muted">Sugestão: convide o cliente a reservar um novo horário pelo link da barbearia, quando houver autorização. Verifique o estado do lembrete antes de entrar em contato.</p>
+      <p className="wa-ai-muted">Sugestão: convide o cliente a reservar um novo horário pelo link da barbearia, respeitando a preferência de contato. Verifique o estado do lembrete antes de entrar em contato.</p>
     </section>}
   </div>
 }

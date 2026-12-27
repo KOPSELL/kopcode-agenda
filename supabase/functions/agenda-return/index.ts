@@ -21,13 +21,16 @@ Deno.serve(async req=>{
   if(!fresh)continue
   const {data:locked}=await db.from('agenda_returns').update({state:'sending',processed_at:new Date().toISOString()}).match({appointment:job.appointment,state:'waiting'}).select('appointment').maybeSingle()
   if(!locked)continue
+  const {data:stillSending}=await db.from('agenda_returns').select('appointment').match({appointment:job.appointment,state:'sending'}).maybeSingle()
+  if(!stillSending)continue
   let state='uncertain'
   try{
-   const text='Oi! 💈 Aqui é da '+job.name+'. Já faz 30 dias desde o seu atendimento. Quer reservar um novo horário?\n\nhttps://agenda.kopcode.com.br/b/'+job.slug+'\n\nEste é o lembrete único que você pediu no agendamento.'
+   const days=job.delay_days===15?15:30
+   const text='Oi! 💈 Aqui é da '+job.name+'. Já faz '+days+' dias desde o seu atendimento. Quer reservar um novo horário?\n\nhttps://agenda.kopcode.com.br/b/'+job.slug+(job.stop_code?'\n\nPara deixar de receber lembretes de retorno: https://agenda.kopcode.com.br/retorno#token='+job.stop_code:'\n\nEste é o lembrete único que você pediu no agendamento.')
    const r=await fetch(base+'/message/sendText/'+instance,{method:'POST',headers,redirect:'error',signal:AbortSignal.timeout(8000),body:JSON.stringify({number:'55'+job.phone,text})})
    state=r.ok&&(await r.json()).key?.id?'accepted':'failed'
   }catch{}
-  await db.from('agenda_returns').update({state}).eq('appointment',job.appointment)
+  await db.from('agenda_returns').update({state}).match({appointment:job.appointment,state:'sending'})
  }
  return Response.json({ok:true})
 })
