@@ -22,3 +22,97 @@
   .agenda-fullscreen-active>.appointment-sheet-filters>*{min-width:0}
   .agenda-fullscreen-active>.appointment-sheet-heading .appointment-sheet-actions{gap:5px}
 }
+
+/* Tela cheia da grade diária: só os horários, com linhas ajustadas à altura do aparelho. */
+.panel.agenda-grid-panel.agenda-fullscreen-active {
+  overflow:hidden;
+  padding:max(3px,env(safe-area-inset-top)) max(3px,env(safe-area-inset-right)) max(3px,env(safe-area-inset-bottom)) max(3px,env(safe-area-inset-left));
+}
+.agenda-fullscreen-active.agenda-grid-panel>.agenda-grid-toolbar {
+  justify-content:flex-end;
+  margin:0 0 3px;
+  gap:0;
+}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-toolbar>.agenda-day-heading,
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-toolbar>.agenda-day-controls,
+.agenda-fullscreen-active.agenda-grid-panel>.agenda-professional-filter,
+.agenda-fullscreen-active.agenda-grid-panel>.agenda-grid-stats,
+.agenda-fullscreen-active.agenda-grid-panel>.agenda-grid-meta,
+.agenda-fullscreen-active.agenda-grid-panel>.agenda-grid-hint,
+.agenda-fullscreen-active.agenda-grid-panel:has(>.agenda-grid-scroll)>.agenda-closed-message {display:none}
+.agenda-fullscreen-active.agenda-grid-panel>.agenda-grid-toolbar>.agenda-fullscreen-toggle {
+  min-height:28px;
+  padding:3px 8px;
+  font-size:11px;
+}
+.agenda-fullscreen-active.agenda-grid-panel>.agenda-grid-scroll {
+  flex:1 1 0;
+  min-height:0;
+  max-height:none;
+  border-radius:4px;
+  overflow:auto;
+}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-table {
+  height:100%;
+  table-layout:fixed;
+  font-size:11px;
+  line-height:1;
+}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-table thead th {
+  height:28px;
+  padding:2px 4px;
+  width:110px;
+  min-width:110px;
+}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-table .agenda-grid-hour {
+  width:44px;
+  min-width:44px;
+  max-width:44px;
+  padding:0 2px;
+  font-size:11px;
+  white-space:nowrap;
+}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-barber-heading>span:last-child {
+  display:block;
+}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-barber-heading strong {
+  display:block;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font-size:11px;
+}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-barber-icon,
+.agenda-fullscreen-active.agenda-grid-panel .agenda-barber-heading small {display:none}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-table tbody tr {height:0}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-table .agenda-grid-td {
+  height:auto;
+  min-width:110px;
+  padding:1px 2px;
+}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-free,
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-booking,
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-blocked {
+  min-height:0;
+  height:auto;
+  padding:1px 3px;
+  line-height:12px;
+  border-radius:3px;
+  font-size:10px;
+  white-space:nowrap;
+}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-free svg {width:10px;height:10px}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-bookings {display:flex;gap:2px;min-width:0}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-grid-booking {display:block;flex:1 1 0;overflow:hidden}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-booking-top {display:block;overflow:hidden;text-overflow:ellipsis}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-booking-top strong {font-size:10px;line-height:12px}
+.agenda-fullscreen-active.agenda-grid-panel .agenda-booking-top svg,
+.agenda-fullscreen-active.agenda-grid-panel .agenda-booking-service,
+.agenda-fullscreen-active.agenda-grid-panel .agenda-booking-status {display:none}
+@media(min-width:761px) {
+  .agenda-fullscreen-active.agenda-grid-panel .agenda-grid-table .agenda-grid-hour,
+  .agenda-fullscreen-active.agenda-grid-panel .agenda-barber-heading strong,
+  .agenda-fullscreen-active.agenda-grid-panel .agenda-booking-top strong,
+  .agenda-fullscreen-active.agenda-grid-panel .agenda-grid-free,
+  .agenda-fullscreen-active.agenda-grid-panel .agenda-grid-blocked {font-size:12px}
+}
