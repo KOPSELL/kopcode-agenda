@@ -51,8 +51,11 @@ pelo controle de uso existente.
 
 ## Repescagem
 
-A lista usa somente clientes que autorizaram o lembrete no agendamento, tiveram
-o atendimento concluído há pelo menos 30 dias, não têm novo agendamento
-válido e não têm confirmação de aceitação do lembrete para aquele atendimento.
-A quantidade geral do CRM é informativa e não equivale a consentimento de contato.
-O painel não dispara mensagens nem altera os jobs de repescagem existentes.
+O retorno automático é registrado para novas reservas pelo cliente, com aviso
+informativo e opção de não receber. O envio único ocorre após 15 dias do
+atendimento concluído, se não houver outro horário válido. Lembretes de 30 dias
+já solicitados mantêm o prazo original. Não há disparo retroativo em massa.
+O link privado de descadastro bloqueia futuros lembretes para aquele telefone
+na mesma barbearia, sem afetar confirmações, lista de espera ou agendamentos.
+O CRM contabiliza clientes inativos há 15 dias, mas não dispara mensagens por si.
+O painel não dispara mensagens adicionais.
