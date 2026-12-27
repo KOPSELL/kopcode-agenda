@@ -84,3 +84,55 @@
 .agenda-form-summary{display:flex;align-items:center;gap:9px;background:rgba(217,183,123,.08);border:1px solid var(--line);border-radius:9px;padding:10px;font-size:13px;color:var(--gold)}
 @media(max-width:760px){.agenda-grid-panel{padding:12px}.agenda-day-heading h3{font-size:16px}.agenda-day-controls{gap:5px;width:100%;flex-wrap:nowrap}.agenda-day-controls input{flex:1;width:0;min-width:0;font-size:12px}.agenda-day-controls .agenda-nav-button{width:36px;min-height:40px;flex:none}.agenda-day-controls .agenda-today{padding:7px 9px;min-height:40px}.agenda-grid-stats{gap:5px}.agenda-grid-stats>div{padding:10px 7px}.agenda-grid-stats>div>span{font-size:10px;gap:4px;line-height:1.3}.agenda-grid-stats strong{font-size:22px}.agenda-grid-meta{gap:7px}.agenda-grid-legend{gap:7px 10px;font-size:10px}.agenda-grid-table thead th,.agenda-grid-table .agenda-grid-td{min-width:150px}.agenda-grid-table .agenda-grid-hour{width:54px;min-width:54px;max-width:54px;font-size:12px;padding:8px 4px}.agenda-grid-scroll{max-height:61vh}.agenda-detail-list,.agenda-detail-actions{grid-template-columns:1fr}.agenda-view-switch{width:100%}.agenda-view-switch button{flex:1;justify-content:center}.agenda-appointment-intro>.btn{width:100%}.agenda-professional-filter select{flex:1;width:0;min-width:0}.agenda-grid-guide{font-size:11px}}
 @media(prefers-reduced-motion:reduce){.agenda-grid-free,.agenda-grid-booking{transition:none}}
+
+/* Grade diária compacta: prioriza os horários sem esconder os estados. */
+.agenda-grid-panel{padding:14px}
+.agenda-grid-toolbar{gap:8px;margin-bottom:9px}
+.agenda-day-heading{gap:8px}
+.agenda-day-icon{width:34px;height:34px;border-radius:8px}
+.agenda-day-icon svg{width:18px;height:18px}
+.agenda-day-heading h3{font-size:16px}
+.agenda-day-heading p{margin-top:2px;font-size:11px}
+.agenda-professional-filter{margin-bottom:9px}
+.agenda-professional-filter select{padding:6px 8px;min-height:36px}
+.agenda-grid-stats{gap:6px;margin-bottom:9px}
+.agenda-grid-stats>div{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;border-radius:8px;min-width:0}
+.agenda-grid-stats strong{font-size:20px;flex-shrink:0}
+.agenda-grid-meta{gap:6px;margin-bottom:8px}
+.agenda-grid-scroll{max-height:min(80vh,1050px);max-height:min(80dvh,1050px);border-radius:8px}
+.agenda-grid-table{table-layout:fixed}
+.agenda-grid-table thead th{width:154px;min-width:154px;padding:6px 7px}
+.agenda-grid-table .agenda-grid-hour{width:58px;min-width:58px;max-width:58px;padding:5px 3px;font-size:12px}
+.agenda-grid-table thead .agenda-grid-hour svg{display:none}
+.agenda-grid-table .agenda-grid-td{min-width:154px;height:35px;padding:2px 3px}
+.agenda-barber-heading{gap:6px}
+.agenda-barber-heading>span:last-child{gap:1px}
+.agenda-barber-icon{width:26px;height:26px;flex-basis:26px}
+.agenda-barber-heading small{font-size:10px}
+.agenda-grid-free,.agenda-grid-booking,.agenda-grid-blocked{min-height:30px;border-radius:5px}
+.agenda-grid-free{gap:4px}
+.agenda-grid-free svg{width:14px;height:14px}
+.agenda-grid-booking{grid-template-columns:minmax(0,1fr) auto;gap:2px 4px;padding:4px 5px;align-items:center}
+.agenda-booking-top{grid-column:1/-1}
+.agenda-booking-top strong{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agenda-booking-top svg{width:12px;height:12px}
+.agenda-booking-service{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.agenda-booking-status{font-size:10px;line-height:1.15;padding:1px 3px;white-space:normal;text-align:right;max-width:80px}
+.agenda-booking-continuation .agenda-booking-service{grid-column:1/-1}
+.agenda-grid-blocked{font-size:11px}
+@media(max-width:760px){
+  .agenda-grid-panel{padding:8px}
+  .agenda-grid-toolbar{gap:6px}
+  .agenda-grid-stats>div{flex-direction:column;align-items:flex-start;gap:3px;padding:5px 6px}
+  .agenda-grid-stats strong{font-size:18px}
+  .agenda-grid-stats>div>span{font-size:10px}
+  .agenda-grid-table thead th{width:124px;min-width:124px}
+  .agenda-grid-table .agenda-grid-td{min-width:124px}
+  .agenda-grid-table .agenda-grid-hour{width:48px;min-width:48px;max-width:48px;font-size:11px}
+  .agenda-grid-table .agenda-grid-td{height:39px;padding:2px}
+  .agenda-grid-free,.agenda-grid-booking,.agenda-grid-blocked{min-height:34px}
+  .agenda-grid-scroll{max-height:78vh;max-height:78dvh}
+  .agenda-barber-heading strong{font-size:12px}
+  .agenda-booking-top strong{font-size:12px}
+  .agenda-booking-status{max-width:66px}
+}
