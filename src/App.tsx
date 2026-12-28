@@ -1513,6 +1513,12 @@ function App() {
   const cutMonthPaid = cutMembers.filter(m=>m.activated_at&&localDate(new Date(m.activated_at)).slice(0,7)===accountingMonth)
   const cutMonthRevenue = cutMonthPaid.reduce((sum,m)=>sum+Number(m.price_paid||0),0)
   const cutActiveTotal = cutMembers.filter(m=>m.status==='active'&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).length
+  const lowStockProducts = products.filter(p => p.active && p.stock_quantity <= p.min_stock)
+  const trackedAppointments = appointments.filter(a => a.status !== 'cancelled')
+  const noShowCount = appointments.filter(a => a.status === 'no_show').length
+  const noShowRate = trackedAppointments.length ? Math.round(noShowCount / trackedAppointments.length * 100) : 0
+  const topService = services.map(s => ({...s, total: appointments.filter(a => a.status === 'completed' && a.service_id === s.id).length})).sort((x,y) => y.total-x.total)[0]
+  const topBarber = barbers.map(b => ({...b, total: appointments.filter(a => a.status === 'completed' && a.barber_id === b.id).reduce((n,a) => n + Math.max(0, Number(a.price_at_booking ?? services.find(s => s.id === a.service_id)?.price ?? 0) - Number(a.discount_amount || 0)),0)})).sort((x,y) => y.total-x.total)[0]
   const selectedPublicService = publicShop?.services.find(s => s.id === publicService)
   const selectedPublicBarber = publicShop?.barbers.find(b => b.id === publicBarber)
   const galleryImages = useMemo(() => {
