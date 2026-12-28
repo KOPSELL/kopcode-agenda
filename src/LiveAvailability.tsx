@@ -29,6 +29,6 @@ export default function LiveAvailability({slug,compact=false}:{slug:string;compa
   return <div className={'live-availability live-availability-'+tone+(compact?' live-availability-compact':'')} role="status" aria-live="polite">
     {tone==='online'?<CircleCheck size={16}/>:tone==='limited'?<CircleAlert size={16}/>:tone==='offline'?<CircleX size={16}/>:<Clock3 size={16}/>}
     <span>{unavailable?'Status indisponível':status?.label||'Consultando disponibilidade...'}</span>
-    {status&&(status.state==='online'||status.state==='limited')&&<small>{status.remaining} horário{status.remaining!==1?'s':''} disponível{status.remaining!==1?'is':''} hoje</small>}
+    {status&&(status.state==='online'||status.state==='limited')&&<small>{status.remaining} {status.remaining===1?'horário disponível':'horários disponíveis'} hoje</small>}
   </div>
 }
