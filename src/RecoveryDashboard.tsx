@@ -27,7 +27,7 @@ export function RecoveryDashboard({shopId}:{shopId:string}) {
    if(!active||pending||document.hidden)return
    pending=true
    try{
-    const [wait,ret]=await Promise.all([supabase.rpc('agenda_waitlist_dashboard',{p_shop:shopId}),supabase.rpc('whatsapp_ai_dashboard',{p_shop:shopId,p_days:30})])
+    const [wait,ret]=await Promise.all([supabase.rpc('agenda_waitlist_dashboard',{p_shop:shopId}),supabase.rpc('minha_ia_kopcode',{p_shop:shopId,p_days:30})])
     if(!active)return
     if(wait.error||!wait.data)setError('Não foi possível consultar a lista de espera. Tente atualizar.')
     else{setData(wait.data as Waitlist);setError('')}
@@ -71,12 +71,12 @@ export function RecoveryDashboard({shopId}:{shopId:string}) {
   <section className="panel"><div className="panel-title"><div><h3>Clientes na fila</h3><p>Preferências e situação de cada solicitação.</p></div><select aria-label="Filtrar fila" value={view} onChange={e=>setView(e.target.value as 'active'|'all')}><option value="active">Ativos</option><option value="all">Histórico (30 dias)</option></select></div>
    {entries.length?entries.map(e=><article className="ak-recovery-row" key={e.id}><span className="manage-avatar"><Users size={18}/></span><div><strong>{e.name}</strong><small>{e.service} · {e.barber}</small><small>{date(e.day)} · {periods[e.period]}</small></div><div className="ak-recovery-row-actions"><span className="ak-recovery-badge">{e.state==='offered'&&e.offer_state?states[e.offer_state]||states[e.state]:states[e.state]||e.state}</span>{(e.state==='waiting'||e.state==='offered')&&<button type="button" className="btn btn-outline btn-sm" onClick={()=>void remove(e.id)} disabled={busy}>Retirar</button>}</div></article>):<div className="empty-state"><CalendarClock size={28}/><h3>{data?'Nenhum cliente nesta lista':'Consultando solicitações…'}</h3><p>Os clientes podem pedir um aviso pelo link público quando não encontrarem horário.</p></div>}
   </section>
-  <section className="panel"><div className="panel-title"><div><h3>Clientes que podem voltar</h3><p>Repescagem existente após 30 dias sem novo horário.</p></div><TrendingUp size={22}/></div>
+  <section className="panel"><div className="panel-title"><div><h3>Clientes que podem voltar</h3><p>Repescagem em 15 dias para novos consentimentos (anteriores: 30 dias).</p></div><TrendingUp size={22}/></div>
    {returnError?<p role="alert">Não foi possível consultar os lembretes de retorno.</p>:<div className="ak-recovery-return-stats"><div><small>Inativos no CRM</small><strong>{returns?.inactive_customers??'—'}</strong></div><div><small>Oportunidades autorizadas</small><strong>{returns?.return_suggestion_count??'—'}</strong></div><div><small>Lembretes aceitos em 30 dias</small><strong>{returns?.returns_accepted??'—'}</strong></div></div>}
    {returns?.return_suggestions.map(r=><article className="ak-recovery-row" key={r.id}><span className="manage-avatar"><Clock3 size={18}/></span><div><strong>{r.name}</strong><small>Última visita há {r.days} dias</small></div><span className="ak-recovery-badge">{r.state==='waiting'?'Aguardando lembrete':r.state==='failed'?'Falha no envio':'Envio não confirmado'}</span></article>)}
    {returns&&!returns.return_suggestions.length&&<p className="muted">Nenhum lembrete autorizado pendente no momento.</p>}
    {returns&&returns.return_suggestion_count>returns.return_suggestions.length&&<p className="muted">Exibindo as oportunidades mais antigas.</p>}
-   <p className="muted">O CRM é informativo. A automação de retorno já existente continua independente e só considera clientes que pediram o lembrete; este painel não dispara mensagens adicionais.</p>
+   <p className="muted">O CRM é informativo. O envio é automático somente para clientes que autorizaram o lembrete. Descadastros são respeitados; este painel não dispara mensagens adicionais.</p>
   </section>
  </section>
 }

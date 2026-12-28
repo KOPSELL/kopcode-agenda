@@ -710,3 +710,8 @@
 .booking-light .booking-hero.has-cover .eyebrow{color:#fff1d0}
 .booking-light .booking-hero.has-cover .btn-primary{background:#e8c98c;border-color:#e8c98c;color:#21190c}
 .booking-light .gallery-caption span{color:#f0d6a1}
+
+.booking-checkout{scroll-margin-top:16px}
+.booking-checkout-profile{display:grid;gap:12px;margin:12px 0}
+.booking-checkout-profile h4{margin:0}
+.booking-checkout-profile small{color:var(--muted);line-height:1.5;font-size:12px}

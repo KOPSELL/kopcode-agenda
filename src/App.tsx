@@ -250,6 +250,7 @@ function App() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyError, setHistoryError] = useState('')
   const [profileError, setProfileError] = useState('')
+  const [registrationPurpose,setRegistrationPurpose]=useState<'waitlist'|'subscription'|null>(null)
   const saveCustomer = (event: FormEvent) => {
     event.preventDefault()
     if (publicName.trim().length < 2 || !validCustomerPhone(publicPhone)) { setProfileError('Informe seu nome e um celular válido com DDD.'); return null }
@@ -276,7 +277,7 @@ function App() {
     if (error) setHistoryError('Não foi possível carregar seu histórico. Tente novamente.')
     else setCustomerHistory(data)
   }
-  const [returnOpt,setReturnOpt]=useState(false),[feedback,setFeedback]=useState('')
+  const [returnOpt,setReturnOpt]=useState(false),[feedback,setFeedback]=useState(''),[returnToken,setReturnToken]=useState('')
   const [publicNotes, setPublicNotes] = useState('')
   const [publicSuccess, setPublicSuccess] = useState<any>(null)
   const [galleryIndex, setGalleryIndex] = useState(0)
@@ -1624,8 +1625,9 @@ function App() {
   const bookPublic = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!publicShop || !selectedPublicService || !publicBarber || !publicTime || !slotsReady || !availableSlots.includes(publicTime)) return
-    const bookingCustomer = customer
-    if (!bookingCustomer) { setError('Faça seu cadastro com nome e WhatsApp antes de agendar.'); return }
+    if (busy) return
+    const bookingCustomer = customer || saveCustomer(event)
+    if (!bookingCustomer) return
     if (!validCustomerPhone(bookingCustomer.phone)) { setError('Informe um celular válido com DDD.'); return }
     setBusy(true); setError('')
     try {
@@ -1658,11 +1660,11 @@ function App() {
           ? 'Esse horário acabou de ser reservado em outro dispositivo. Escolha outro horário.'
           : message)
       } else {
-        setFeedback('')
+        setFeedback('');setReturnToken('')
         if(returnOpt){
           try{
-            const r=await supabase.rpc('agenda_return_request',{a:usingMembership?data:data.id,t:bookingCustomer.token})
-            setFeedback(r.data===true?'Lembrete de retorno solicitado.':'Lembrete indisponível. Sua reserva foi mantida.')
+            const r=await supabase.rpc('agenda_return_request_v2',{a:usingMembership?data:data.id,t:bookingCustomer.token})
+            setFeedback(typeof r.data==='string'?'Lembrete de retorno solicitado.':'Lembrete indisponível. Sua reserva foi mantida.');if(typeof r.data==='string')setReturnToken(r.data)
           }catch{setFeedback('Lembrete indisponível. Sua reserva foi mantida.')}
         }
         setReturnOpt(false)
@@ -1703,7 +1705,7 @@ function App() {
         <div className="booking-flow-intro">
           <span className="eyebrow">AGENDAMENTO SIMPLES E RÁPIDO</span>
           <h2>Reserve seu horário</h2>
-          <p>Seus dados já estão salvos. Agora é só escolher serviço, profissional e horário.</p>
+          <p>Escolha serviço, profissional e horário. Seus dados serão solicitados somente na finalização.</p>
         </div>
         <div className="booking-progress" aria-label={'Etapa ' + activeStep + ' de 4'}>
           {['Serviço', 'Profissional', 'Horário', 'Confirmar'].map((name, index) => (
@@ -1764,14 +1766,15 @@ function App() {
                   <div className="slots-grid">{group.options.map(slot =>
                     <button type="button" key={slot} aria-pressed={publicTime === slot}
                       className={publicTime === slot ? 'slot selected' : 'slot'}
-                      onClick={() => { setPublicTime(slot); setError('') }}>{slot}</button>
+                      onClick={() => { setPublicTime(slot); setError('');setRegistrationPurpose(null);window.setTimeout(()=>document.getElementById('booking-checkout')?.scrollIntoView({behavior:'smooth',block:'start'}),50) }}>{slot}</button>
                   )}</div>
                 </div>
               ))}
             </div> : <div className="booking-slots-feedback"><CalendarDays size={18}/> {closedOn(publicHours,publicDate)?'Barbearia fechada nesta data. Escolha outro dia.':'Nenhum horário livre nesse dia. Experimente outra data ou profissional.'}</div>}
+          {slotsReady&&!customer&&availableSlots.length===0&&publicSlots.length>0&&!closedOn(publicHours,publicDate)&&<button type="button" className="btn btn-outline btn-full" onClick={()=>{setRegistrationPurpose('waitlist');window.setTimeout(()=>document.getElementById('customer-register')?.scrollIntoView({behavior:'smooth',block:'center'}),50)}}>Preencher dados para entrar na lista de espera</button>}
           {slotsReady&&customer&&!closedOn(publicHours,publicDate)&&<WaitlistJoin key={publicDate+publicBarber+publicService} slug={publicShop.slug} day={publicDate} barber={publicBarber} service={publicService} customer={customer} full={availableSlots.length===0&&publicSlots.length>0}/>}
         </section>}
-        {publicService && publicBarber && publicTime && slotsReady && availableSlots.includes(publicTime) && <section className="booking-step booking-checkout">
+        {publicService && publicBarber && publicTime && slotsReady && availableSlots.includes(publicTime) && <section id="booking-checkout" className="booking-step booking-checkout">
           <div className="booking-step-heading"><span>4</span><div><h3>Quase pronto!</h3><p>Confira os detalhes e confirme sua reserva.</p></div></div>
           <div className="booking-review">
             <div><span>Serviço</span><strong>{selectedPublicService?.name}</strong></div>
@@ -1779,15 +1782,22 @@ function App() {
             <div><span>Quando</span><strong>{formatDate(publicDate + 'T' + publicTime + ':00-03:00')} às {publicTime}</strong></div>
             <div><span>Valor</span><strong>{cutSelectedMembership?'Incluído na assinatura':money(Number(selectedPublicService?.price || 0))}</strong></div>
           </div>
-          <div className="booking-customer-known">
+          {customer?<div className="booking-customer-known">
             <div><small>Agendando para</small><strong>{customer?.name}</strong><span>{customer?.phone}</span></div>
             <button className="booking-inline-action" type="button" onClick={forgetCustomer}>Trocar cliente</button>
-          </div>
+          </div>:<div className="booking-checkout-profile">
+            <h4>Seus dados</h4>
+            <label>Nome completo<input required minLength={2} maxLength={100} autoComplete="name" value={publicName} onChange={e=>setPublicName(e.target.value)} placeholder="Seu nome"/></label>
+            <label>WhatsApp com DDD<input required type="tel" inputMode="tel" autoComplete="tel-national" maxLength={15} value={publicPhone} onChange={e=>setPublicPhone(e.target.value)} placeholder="(00) 90000-0000"/></label>
+            {profileError&&<p className="alert alert-error" role="alert">{profileError}</p>}
+            <small>Os dados ficam salvos neste aparelho. A barbearia poderá enviar mensagens de atendimento e lembrete do horário.</small>
+          </div>}
           {cutCustomerMemberships.some(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()&&cutPublicPlans.some(p=>p.id===m.plan_id&&p.eligible_service_id===selectedPublicService?.id))&&<label>Como deseja reservar?<select value={cutSelectedMembership} onChange={e=>setCutSelectedMembership(e.target.value)}><option value="">Agendamento avulso — pagar normalmente</option>{cutCustomerMemberships.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()&&cutPublicPlans.some(p=>p.id===m.plan_id&&p.eligible_service_id===selectedPublicService?.id)).map(m=><option key={m.id} value={m.id}>{m.plan_name} — {m.cuts_limit-m.used} corte(s) disponível(is)</option>)}</select></label>}
-          <label className="ak-opt"><input type="checkbox" checked={returnOpt} onChange={e=>setReturnOpt(e.target.checked)}/>Quero um lembrete pelo WhatsApp 30 dias após este atendimento, se ainda não tiver marcado outro horário.</label><label>Observação (opcional)<textarea rows={2} value={publicNotes} onChange={e => setPublicNotes(e.target.value)} placeholder="Algo que o profissional precisa saber?"/></label>
+          <label className="ak-opt"><input type="checkbox" checked={returnOpt} onChange={e=>setReturnOpt(e.target.checked)}/>Quero um lembrete pelo WhatsApp 15 dias após este atendimento, se ainda não tiver marcado outro horário.</label><label>Observação (opcional)<textarea rows={2} value={publicNotes} onChange={e => setPublicNotes(e.target.value)} placeholder="Algo que o profissional precisa saber?"/></label>
+          {error&&<p className="alert alert-error" role="alert">{error}</p>}
           <button className="btn btn-primary btn-full booking-submit" disabled={busy} type="submit">
             {busy ? <LoaderCircle size={18} className="spin"/> : <CalendarCheck size={18}/>}
-            {busy ? 'Confirmando...' : 'Confirmar meu agendamento'}
+            {busy ? 'Confirmando...' : 'Finalizar agendamento'}
           </button>
           <p className="form-footnote"><ShieldCheck size={14}/> Seus dados são enviados apenas para esta barbearia.</p>
         </section>}
@@ -1798,10 +1808,9 @@ function App() {
 
   const renderPublicRegistration = () => {
     if (!publicShop) return null
-    return <form id="customer-register" className="booking-card booking-register" onSubmit={saveCustomer}>
-      <span className="eyebrow">PRIMEIRO ACESSO</span>
-      <h2>Bem-vindo à {publicShop.name}!</h2>
-      <p>Faça seu cadastro rápido para ver os serviços e agendar seu horário. Na próxima visita por este aparelho, você não precisa digitar tudo novamente.</p>
+    return <form id="customer-register" className="booking-card booking-register" onSubmit={event=>{if(saveCustomer(event)){setRegistrationPurpose(null)}}}>
+      <h2>{registrationPurpose==='waitlist'?'Entrar na lista de espera':'Solicitar assinatura'}</h2>
+      <p>Informe seus dados para continuar. Eles ficam salvos neste aparelho.</p>
       <label>Seu nome completo
         <input required minLength={2} maxLength={100} autoComplete="name"
           value={publicName} onChange={e => setPublicName(e.target.value)} placeholder="Digite seu nome" />
@@ -1814,7 +1823,7 @@ function App() {
       {profileError && <div className="alert alert-error" role="alert">{profileError}</div>}
       <p className="booking-register-notice"><ShieldCheck size={16}/> Seus dados de acesso aos agendamentos ficam salvos neste navegador. Ao cadastrar, solicitaremos uma mensagem de boas-vindas para esse WhatsApp, se o número da barbearia estiver conectado. Esta mensagem é de atendimento, não uma promoção. Após confirmar seu horário, você também poderá receber um lembrete pelo WhatsApp cerca de uma hora antes do atendimento.</p>
       <button className="btn btn-primary btn-full booking-register-submit" type="submit">
-        Salvar cadastro e agendar <ArrowRight size={17}/>
+        Salvar e continuar <ArrowRight size={17}/>
       </button>
     </form>
   }
@@ -1822,8 +1831,8 @@ function App() {
   if (publicSlug) {
     const publicPageClass = 'booking-page booking-' + normalizePublicTheme(publicShop?.public_theme)
     if (busy && !publicShop && !error) return <main className={publicPageClass}><div className="booking-loading" role="status"><Brand/><LoaderCircle className="spin" size={25}/><p>Preparando seu agendamento...</p></div></main>
-    if (publicSuccess) return <main className={publicPageClass}><section className="booking-card booking-success"><div className="success-icon"><CheckCircle2 size={36} /></div><span className="eyebrow">HORÁRIO RESERVADO</span><h1>{publicSuccess.status==='pending'?'Aguardando confirmação':'Agendamento confirmado!'}</h1>{feedback&&<p>{feedback}</p>}<p>Seu horário na <strong>{publicSuccess.shop_name}</strong> foi registrado.</p><div className="booking-summary"><span><CalendarDays size={17} /> {formatDate(publicSuccess.starts_at)}</span><span><Clock3 size={17} /> {formatTime(publicSuccess.starts_at)}</span></div><ShopWhatsApp phone={publicShop?.phone} when={formatDate(publicSuccess.starts_at)+' às '+formatTime(publicSuccess.starts_at)}/><p className="muted">Guarde as informações do seu horário. Em caso de necessidade, entre em contato diretamente com a barbearia.</p><p><strong>Obrigado por escolher nossa barbearia!</strong></p><p className="muted">Esperamos você no horário agendado.</p><button className="btn btn-primary btn-full" type="button" onClick={() => {setPublicSuccess(null); setPublicNotes(''); void openCustomerHistory()}}>Ver meus agendamentos</button><button className="btn btn-outline btn-full" type="button" onClick={() => {setPublicSuccess(null); setPublicNotes('')}}>Voltar à barbearia</button></section></main>
-    return <main className={publicPageClass}><div className="booking-shell"><div className="booking-brand"><Brand /><span>AGENDAMENTO ONLINE</span></div>{publicShop ? <><header className="booking-heading" style={{ '--shop-accent': publicShop.theme_color || '#d9b77b' } as React.CSSProperties}><div className={"booking-hero" + (publicShop.cover_url ? " has-cover" : "")} style={publicShop.cover_url ? { backgroundImage: `linear-gradient(180deg, rgba(12,12,11,.36), rgba(12,12,11,.94)), url("${publicShop.cover_url}")` } : undefined}><div className="booking-hero-content">{publicShop.logo_url ? <img className="public-logo" src={publicShop.logo_url} alt={'Logo de ' + publicShop.name} /> : <div className="public-logo public-logo-fallback">{publicShop.name.slice(0, 1).toUpperCase()}</div>}<span className="eyebrow">AGENDA ONLINE</span><h1>{publicShop.name}</h1><LiveAvailability slug={publicShop.slug}/><p>{publicShop.description || 'Escolha o serviço, o profissional e o melhor horário para você.'}</p>{publicShop.address && <p className="public-address">{publicShop.address}</p>}{publicShop.services.length > 0 && publicShop.barbers.length > 0 && <a className="btn btn-primary public-booking-cta" href={customer ? '#booking-flow' : '#customer-register'}>{customer ? 'Agendar agora' : 'Começar agendamento'} <ArrowRight size={17}/></a>}</div></div></header><ShopWhatsApp phone={publicShop.phone}/>{error && <div className="alert alert-error">{error}</div>}{!customer ? renderPublicRegistration() : renderPublicBookingForm()}{customer && cutPublicPlans.length>0&&<section className="booking-card cut-public-panel" id="cut-subscription-plans"><div className="panel-title"><div><span className="eyebrow">OPCIONAL</span><h2>Assinatura mensal de cortes</h2><p>Peça seu plano e confirme o pagamento presencialmente na barbearia.</p></div><CalendarCheck size={23}/></div>
+    if (publicSuccess) return <main className={publicPageClass}><section className="booking-card booking-success"><div className="success-icon"><CheckCircle2 size={36} /></div><span className="eyebrow">HORÁRIO RESERVADO</span><h1>{publicSuccess.status==='pending'?'Aguardando confirmação':'Agendamento confirmado!'}</h1>{feedback&&<p>{feedback}</p>}{returnToken&&<a className="btn btn-outline btn-sm" href={'/cancelar-lembretes#token='+returnToken}>Cancelar lembretes de retorno</a>}<p>Seu horário na <strong>{publicSuccess.shop_name}</strong> foi registrado.</p><div className="booking-summary"><span><CalendarDays size={17} /> {formatDate(publicSuccess.starts_at)}</span><span><Clock3 size={17} /> {formatTime(publicSuccess.starts_at)}</span></div><ShopWhatsApp phone={publicShop?.phone} when={formatDate(publicSuccess.starts_at)+' às '+formatTime(publicSuccess.starts_at)}/><p className="muted">Guarde as informações do seu horário. Em caso de necessidade, entre em contato diretamente com a barbearia.</p><p><strong>Obrigado por escolher nossa barbearia!</strong></p><p className="muted">Esperamos você no horário agendado.</p><button className="btn btn-primary btn-full" type="button" onClick={() => {setPublicSuccess(null); setPublicNotes(''); void openCustomerHistory()}}>Ver meus agendamentos</button><button className="btn btn-outline btn-full" type="button" onClick={() => {setPublicSuccess(null); setPublicNotes('')}}>Voltar à barbearia</button></section></main>
+    return <main className={publicPageClass}><div className="booking-shell"><div className="booking-brand"><Brand /><span>AGENDAMENTO ONLINE</span></div>{publicShop ? <><header className="booking-heading" style={{ '--shop-accent': publicShop.theme_color || '#d9b77b' } as React.CSSProperties}><div className={"booking-hero" + (publicShop.cover_url ? " has-cover" : "")} style={publicShop.cover_url ? { backgroundImage: `linear-gradient(180deg, rgba(12,12,11,.36), rgba(12,12,11,.94)), url("${publicShop.cover_url}")` } : undefined}><div className="booking-hero-content">{publicShop.logo_url ? <img className="public-logo" src={publicShop.logo_url} alt={'Logo de ' + publicShop.name} /> : <div className="public-logo public-logo-fallback">{publicShop.name.slice(0, 1).toUpperCase()}</div>}<span className="eyebrow">AGENDA ONLINE</span><h1>{publicShop.name}</h1><LiveAvailability slug={publicShop.slug}/><p>{publicShop.description || 'Escolha o serviço, o profissional e o melhor horário para você.'}</p>{publicShop.address && <p className="public-address">{publicShop.address}</p>}{publicShop.services.length > 0 && publicShop.barbers.length > 0 && <a className="btn btn-primary public-booking-cta" href="#booking-flow">Agendar agora <ArrowRight size={17}/></a>}</div></div></header><ShopWhatsApp phone={publicShop.phone}/>{error && <div className="alert alert-error">{error}</div>}{renderPublicBookingForm()}{!customer&&registrationPurpose&&renderPublicRegistration()}{!customer&&cutPublicPlans.length>0&&<section className="booking-card"><h3>Assinatura mensal de cortes</h3><button className="btn btn-outline btn-full" type="button" onClick={()=>{setRegistrationPurpose('subscription');window.setTimeout(()=>document.getElementById('customer-register')?.scrollIntoView({behavior:'smooth',block:'center'}),50)}}>Solicitar assinatura</button></section>}{customer && cutPublicPlans.length>0&&<section className="booking-card cut-public-panel" id="cut-subscription-plans"><div className="panel-title"><div><span className="eyebrow">OPCIONAL</span><h2>Assinatura mensal de cortes</h2><p>Peça seu plano e confirme o pagamento presencialmente na barbearia.</p></div><CalendarCheck size={23}/></div>
   <div className="cut-plans-grid">{cutPublicPlans.map(p=><article className="cut-plan-card" key={p.id}><strong>{p.name}</strong><b>{money(Number(p.price))}<small> / 30 dias</small></b><span>{p.cuts_per_month} corte(s) de {p.service_name||'serviço selecionado'} por período de 30 dias</span>{p.description&&<p>{p.description}</p>}<button type="button" className="btn btn-primary btn-full" disabled={cutPublicBusy||cutCustomerMemberships.some(m=>m.status==='pending'||m.status==='active'&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now())} onClick={()=>void requestCutMembership(p.id)}>Solicitar assinatura</button></article>)}</div>
   <label>Forma de pagamento na barbearia<select value={cutRequestMethod} onChange={e=>setCutRequestMethod(e.target.value)}><option value="pix">PIX presencial (QR Code da barbearia)</option><option value="dinheiro">Dinheiro presencial</option><option value="cartao_presencial">Cartão na maquininha da barbearia</option></select></label>
   <p className="muted">Solicitar não ativa o plano nem processa a cobrança. O funcionário confirma o recebimento no painel antes de liberar os cortes.</p>

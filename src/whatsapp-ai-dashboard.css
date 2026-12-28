@@ -39,3 +39,4 @@
 .wa-ai-return-list article>span{text-align:right;max-width:120px}
 .wa-ai-empty{font-size:13px;color:var(--muted);padding:15px 0 4px;margin:0}
 @media(max-width:800px){.wa-ai-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.wa-ai-dashboard .panel{padding:13px}.wa-ai-metrics article{padding:11px}.wa-ai-metrics article>strong{font-size:24px}.wa-ai-status-grid>div{padding:9px}.wa-ai-period{width:100%}.wa-ai-period select{flex:1}.wa-ai-toolbar button{flex:1;white-space:normal}.wa-ai-return-list article>span{max-width:75px;font-size:10px}}
+.wa-ai-metrics article>strong.wa-ai-money{font-size:clamp(16px,2vw,23px);overflow-wrap:anywhere;color:var(--green)}
