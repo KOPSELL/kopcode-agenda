@@ -16,7 +16,7 @@ import {
   Menu, Plus, Scissors, Settings, Share2, ShieldCheck, Users, Wallet,
   X, LoaderCircle, ExternalLink, Link as LinkIcon, LayoutDashboard, CalendarCheck,
   Store, Sparkles, ImagePlus, ChevronLeft, ChevronRight, Package, Tags, ReceiptText, TrendingUp,
-  MessageCircle, Instagram, UserRound, Bell, Smartphone, QrCode, Share, MoreVertical, Home, HelpCircle, Check, AlertTriangle
+  MessageCircle, Instagram, Bell, Smartphone, QrCode, Share, MoreVertical, Home, HelpCircle, Check, AlertTriangle
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import OnboardingAssistant from './OnboardingAssistant'
@@ -71,6 +71,12 @@ function shopNumber(phone?:string|null){
  const digits=(phone||'').replace(/\D/g,'').replace(/^0/,'')
  const national=/^55\d{10,11}$/.test(digits)?digits.slice(2):digits
  return /^[1-9]\d[2-9]\d{7,8}$/.test(national)?'55'+national:''
+}
+function WhatsAppLogo(){
+ return <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="currentColor">
+  <path fillRule="evenodd" d="M12 1a11 11 0 0 0-9.56 16.44L1 23l5.7-1.48A11 11 0 1 0 12 1Zm0 2a9 9 0 1 1-5.02 16.47l-3.2.83.85-3.15A9 9 0 0 1 12 3Z"/>
+  <path d="M8.1 6.8c-.46 0-1.65 1.1-1.65 2.72 0 2.25 3.1 6.2 6.93 7.56 2.09.74 4.12-.18 4.29-1.86.04-.45.03-.64-.27-.79l-2.64-1.24c-.32-.14-.49-.08-.69.18l-1 1.23c-.14.17-.3.2-.55.09a8.1 8.1 0 0 1-3.51-3.07c-.13-.23-.11-.4.07-.59l.78-.96c.15-.22.16-.39.07-.62l-.99-2.37c-.13-.28-.38-.28-.84-.28Z"/>
+ </svg>
 }
 function ShopWhatsApp({phone,when}:{phone?:string|null;when?:string}){
  const number=shopNumber(phone)
@@ -556,6 +562,12 @@ function App() {
     if (queryError) setError('Não foi possível carregar a agenda. Confirme se a migração SQL de agendamento público já foi executada.')
     else if (!data) setError('Esta barbearia não foi encontrada ou está temporariamente indisponível.')
     else {
+      const params=new URLSearchParams(window.location.search)
+      const service=params.get('service'),barber=params.get('barber'),day=params.get('date'),time=params.get('time')
+      const validLink=Boolean(day&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&day>=today()&&!Number.isNaN(new Date(day+'T12:00:00-03:00').getTime())&&time&&/^([01]\d|2[0-3]):(00|30)$/.test(time)&&data.services?.some((s:Service)=>s.id===service)&&data.barbers?.some((b:Barber)=>b.id===barber))
+      if (data.services?.length) setPublicService(validLink?service!:data.services.length===1?data.services[0].id:'')
+      if (data.barbers?.length) setPublicBarber(validLink?barber!:data.barbers.length===1?data.barbers[0].id:'')
+      if(validLink){setPublicDate(day!);setPublicTime(time!)}
       setPublicShop(data as PublicShop)
       const { data: hoursData, error: hoursError } = await supabase.rpc('get_public_opening_hours', { p_slug: slug })
       if (hoursError) console.warn('Não foi possível carregar horários de atendimento:', hoursError)
@@ -564,12 +576,6 @@ function App() {
       setPublicProducts((catalog || []) as PublicProduct[])
       const {data: cutCatalog} = await supabase.rpc('cut_subscription_public_plans',{p_slug:slug})
       setCutPublicPlans((cutCatalog || []) as CutPlan[])
-      const params=new URLSearchParams(window.location.search)
-      const service=params.get('service'),barber=params.get('barber'),day=params.get('date'),time=params.get('time')
-      const validLink=Boolean(day&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&day>=today()&&!Number.isNaN(new Date(day+'T12:00:00-03:00').getTime())&&time&&/^([01]\d|2[0-3]):(00|30)$/.test(time)&&data.services?.some((s:Service)=>s.id===service)&&data.barbers?.some((b:Barber)=>b.id===barber))
-      if (data.services?.length) setPublicService(validLink?service!:data.services[0].id)
-      if (data.barbers?.length) setPublicBarber(validLink?barber!:data.barbers[0].id)
-      if(validLink){setPublicDate(day!);setPublicTime(time!)}
     }
     setBusy(false)
   }
@@ -1708,28 +1714,21 @@ function App() {
     if (publicShop.services.length === 0 || publicShop.barbers.length === 0) {
       return <div className="empty-state"><Scissors size={28}/><h3>Agenda sendo preparada</h3><p>Esta barbearia ainda não cadastrou profissionais e serviços disponíveis.</p></div>
     }
-    const activeStep = !publicService ? 1 : !publicBarber ? 2 : !publicTime || !availableSlots.includes(publicTime) ? 3 : 4
+    const solo = publicShop.barbers.length === 1
+    const advance = (id:string) => requestAnimationFrame(() => {
+      const section=document.getElementById(id)
+      section?.focus({preventScroll:true})
+      section?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})
+    })
     return (
       <form id="booking-flow" className="booking-card booking-flow" onSubmit={bookPublic}>
-        <div className="booking-flow-intro">
-          <span className="eyebrow">AGENDAMENTO SIMPLES E RÁPIDO</span>
-          <h2>Reserve seu horário</h2>
-          <p>Escolha serviço, profissional e horário. Seus dados serão solicitados somente na finalização.</p>
-        </div>
-        <div className="booking-progress" aria-label={'Etapa ' + activeStep + ' de 4'}>
-          {['Serviço', 'Profissional', 'Horário', 'Confirmar'].map((name, index) => (
-            <span key={name} className={activeStep === index + 1 ? 'active' : activeStep > index + 1 ? 'complete' : ''}>
-              <b>{activeStep > index + 1 ? <CheckCircle2 size={14}/> : index + 1}</b><small>{name}</small>
-            </span>
-          ))}
-        </div>
         <section className="booking-step">
-          <div className="booking-step-heading"><span>1</span><div><h3>Qual serviço você deseja?</h3><p>Toque em uma opção para continuar.</p></div></div>
+          <div className="booking-step-heading"><span>1</span><div><h3>Escolha o serviço</h3></div></div>
           <div className="booking-service-grid" role="group" aria-label="Escolha o serviço">
             {publicShop.services.map(service => (
               <button type="button" key={service.id} aria-pressed={publicService === service.id}
                 className={'booking-service-option' + (publicService === service.id ? ' selected' : '')}
-                onClick={() => { setPublicService(service.id); setPublicTime(''); setError('') }}>
+                onClick={() => { setPublicService(service.id); setPublicTime(''); setError(''); advance(solo?'booking-times':'booking-team') }}>
                 {service.photo_url ? <img src={service.photo_url} alt="" loading="lazy"/> : <span className="booking-service-placeholder"><Scissors size={22}/></span>}
                 <span className="booking-option-info"><strong>{service.name}</strong>{service.description && <small>{service.description}</small>}<em><Clock3 size={13}/> {service.duration_minutes} min</em></span>
                 <span className="booking-option-price">{money(service.price)}</span>
@@ -1738,13 +1737,13 @@ function App() {
             ))}
           </div>
         </section>
-        {publicService && <section className="booking-step">
-          <div className="booking-step-heading"><span>2</span><div><h3>Com quem você quer agendar?</h3><p>Escolha o profissional.</p></div></div>
+        {publicService && !solo && <section id="booking-team" tabIndex={-1} className="booking-step">
+          <div className="booking-step-heading"><span>2</span><div><h3>Escolha o profissional</h3></div></div>
           <div className="booking-barber-grid" role="group" aria-label="Escolha o profissional">
             {publicShop.barbers.map(barber => (
               <button key={barber.id} type="button" aria-pressed={publicBarber === barber.id}
                 className={'booking-barber-option' + (publicBarber === barber.id ? ' selected' : '')}
-                onClick={() => { setPublicBarber(barber.id); setPublicTime(''); setError('') }}>
+                onClick={() => { setPublicBarber(barber.id); setPublicTime(''); setError(''); advance('booking-times') }}>
                 {barber.photo_url ? <img src={barber.photo_url} alt="" loading="lazy"/> : <span className="booking-barber-placeholder"><Users size={21}/></span>}
                 <strong>{barber.name}</strong>
                 {publicBarber === barber.id && <CheckCircle2 size={18} className="booking-option-check"/>}
@@ -1752,8 +1751,8 @@ function App() {
             ))}
           </div>
         </section>}
-        {publicService && publicBarber && <section className="booking-step">
-          <div className="booking-step-heading"><span>3</span><div><h3>Escolha o dia e o horário</h3><p>Mostramos apenas horários que ainda estão livres.</p></div></div>
+        {publicService && publicBarber && <section id="booking-times" tabIndex={-1} className="booking-step">
+          <div className="booking-step-heading"><span>{solo?2:3}</span><div><h3>Dia e horário</h3>{solo&&<p>Com {selectedPublicBarber?.name}</p>}</div></div>
           <div className="booking-dates" role="group" aria-label="Próximos sete dias">
             {bookingQuickDates.map(date => (
               <button type="button" key={date.value} disabled={closedOn(publicHours,date.value)} title={closedOn(publicHours,date.value)?'Fechado':undefined} aria-pressed={publicDate === date.value}
@@ -1784,7 +1783,7 @@ function App() {
           {slotsReady&&customer&&!closedOn(publicHours,publicDate)&&<WaitlistJoin key={publicDate+publicBarber+publicService} slug={publicShop.slug} day={publicDate} barber={publicBarber} service={publicService} customer={customer} full={availableSlots.length===0&&publicSlots.length>0}/>}
         </section>}
         {publicService && publicBarber && publicTime && slotsReady && availableSlots.includes(publicTime) && <section id="booking-checkout" className="booking-step booking-checkout">
-          <div className="booking-step-heading"><span>4</span><div><h3>Quase pronto!</h3><p>Confira os detalhes e confirme sua reserva.</p></div></div>
+          <div className="booking-step-heading"><span>{solo?3:4}</span><div><h3>Confira seu agendamento</h3></div></div>
           <div className="booking-review">
             <div><span>Serviço</span><strong>{selectedPublicService?.name}</strong></div>
             <div><span>Profissional</span><strong>{selectedPublicBarber?.name}</strong></div>
@@ -1841,7 +1840,7 @@ function App() {
     const publicPageClass = 'booking-page booking-' + normalizePublicTheme(publicShop?.public_theme)
     if (busy && !publicShop && !error) return <main className={publicPageClass}><div className="booking-loading" role="status"><Brand/><LoaderCircle className="spin" size={25}/><p>Preparando seu agendamento...</p></div></main>
     if (publicSuccess) return <main className={publicPageClass}><section className="booking-card booking-success"><div className="success-icon"><CheckCircle2 size={36} /></div><span className="eyebrow">HORÁRIO RESERVADO</span><h1>{publicSuccess.status==='pending'?'Aguardando confirmação':'Agendamento confirmado!'}</h1>{returnToken&&<a className="btn btn-outline btn-sm" href={'/cancelar-lembretes#token='+returnToken}>Cancelar lembretes de retorno</a>}<p>Seu horário na <strong>{publicSuccess.shop_name}</strong> foi registrado.</p><div className="booking-summary"><span><CalendarDays size={17} /> {formatDate(publicSuccess.starts_at)}</span><span><Clock3 size={17} /> {formatTime(publicSuccess.starts_at)}</span></div><ShopWhatsApp phone={publicShop?.phone} when={formatDate(publicSuccess.starts_at)+' às '+formatTime(publicSuccess.starts_at)}/><p className="muted">Guarde as informações do seu horário. Em caso de necessidade, entre em contato diretamente com a barbearia.</p><p><strong>Obrigado por escolher nossa barbearia!</strong></p><p className="muted">Esperamos você no horário agendado.</p><button className="btn btn-primary btn-full" type="button" onClick={() => {setPublicSuccess(null); setPublicNotes('');window.setTimeout(()=>document.getElementById('customer-account')?.scrollIntoView({behavior:'smooth',block:'start'}),100)}}>Ver meus agendamentos</button><button className="btn btn-outline btn-full" type="button" onClick={() => {setPublicSuccess(null); setPublicNotes('')}}>Voltar à barbearia</button></section></main>
-    return <main className={publicPageClass}><div className="booking-shell"><div className="booking-brand"><Brand /><span>AGENDAMENTO ONLINE</span></div>{publicShop ? <><header className="booking-heading" style={{ '--shop-accent': publicShop.theme_color || '#d9b77b' } as React.CSSProperties}><div className={"booking-hero" + (publicShop.cover_url ? " has-cover" : "")} style={publicShop.cover_url ? { backgroundImage: `linear-gradient(180deg, rgba(12,12,11,.36), rgba(12,12,11,.94)), url("${publicShop.cover_url}")` } : undefined}><div className="booking-hero-content">{publicShop.logo_url ? <img className="public-logo" src={publicShop.logo_url} alt={'Logo de ' + publicShop.name} /> : <div className="public-logo public-logo-fallback">{publicShop.name.slice(0, 1).toUpperCase()}</div>}<span className="eyebrow">AGENDA ONLINE</span><h1>{publicShop.name}</h1><LiveAvailability slug={publicShop.slug}/><p>{publicShop.description || 'Escolha o serviço, o profissional e o melhor horário para você.'}</p>{publicShop.address && <p className="public-address">{publicShop.address}</p>}{publicShop.services.length > 0 && publicShop.barbers.length > 0 && <a className="btn btn-primary public-booking-cta" href="#booking-flow">Agendar agora <ArrowRight size={17}/></a>}<div className="public-socials">{shopNumber(publicShop.phone)&&<a href={'https://wa.me/'+shopNumber(publicShop.phone)} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp da barbearia"><MessageCircle size={16}/> WhatsApp</a>}{normalizeInstagram(publicShop.instagram_url||'')&&<a className="social-instagram" href={normalizeInstagram(publicShop.instagram_url||'')!} target="_blank" rel="noopener noreferrer" aria-label="Instagram da barbearia"><Instagram size={16}/> Instagram</a>}{customer&&<a className="social-account" href="#customer-account"><UserRound size={16}/> Minha conta</a>}</div></div></div></header>{error && <div className="alert alert-error">{error}</div>}{renderPublicBookingForm()}{!customer&&registrationPurpose&&renderPublicRegistration()}{!customer&&cutPublicPlans.length>0&&<section className="booking-card"><h3>Assinatura mensal de cortes</h3><button className="btn btn-outline btn-full" type="button" onClick={()=>{setRegistrationPurpose('subscription');window.setTimeout(()=>document.getElementById('customer-register')?.scrollIntoView({behavior:'smooth',block:'center'}),50)}}>Solicitar assinatura</button></section>}{customer && cutPublicPlans.length>0&&<section className="booking-card cut-public-panel" id="cut-subscription-plans"><div className="panel-title"><div><span className="eyebrow">OPCIONAL</span><h2>Assinatura mensal de cortes</h2><p>Peça seu plano e confirme o pagamento presencialmente na barbearia.</p></div><CalendarCheck size={23}/></div>
+    return <main className={publicPageClass}><div className="booking-shell">{publicShop ? <><header className="booking-heading" style={{ '--shop-accent': publicShop.theme_color || '#d9b77b' } as React.CSSProperties}><div className={"booking-hero" + (publicShop.cover_url ? " has-cover" : "")} style={publicShop.cover_url ? { backgroundImage: `linear-gradient(180deg, rgba(12,12,11,.36), rgba(12,12,11,.94)), url("${publicShop.cover_url}")` } : undefined}><div className="booking-hero-content">{publicShop.logo_url ? <img className="public-logo" src={publicShop.logo_url} alt={'Logo de ' + publicShop.name} /> : <div className="public-logo public-logo-fallback">{publicShop.name.slice(0, 1).toUpperCase()}</div>}<h1>{publicShop.name}</h1><LiveAvailability slug={publicShop.slug}/>{publicShop.description && <p>{publicShop.description}</p>}{publicShop.address && <p className="public-address">{publicShop.address}</p>}{publicShop.services.length > 0 && publicShop.barbers.length > 0 && <a className="btn btn-primary public-booking-cta" href="#booking-flow">Agendar agora <ArrowRight size={17}/></a>}<div className="public-socials">{shopNumber(publicShop.phone)&&<a href={'https://wa.me/'+shopNumber(publicShop.phone)} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp da barbearia"><WhatsAppLogo/></a>}{normalizeInstagram(publicShop.instagram_url||'')&&<a className="social-instagram" href={normalizeInstagram(publicShop.instagram_url||'')!} target="_blank" rel="noopener noreferrer" aria-label="Instagram da barbearia"><Instagram size={20}/></a>}</div></div></div></header>{error && <div className="alert alert-error">{error}</div>}{renderPublicBookingForm()}{!customer&&registrationPurpose&&renderPublicRegistration()}{!customer&&cutPublicPlans.length>0&&<section className="booking-card"><h3>Assinatura mensal de cortes</h3><button className="btn btn-outline btn-full" type="button" onClick={()=>{setRegistrationPurpose('subscription');window.setTimeout(()=>document.getElementById('customer-register')?.scrollIntoView({behavior:'smooth',block:'center'}),50)}}>Solicitar assinatura</button></section>}{customer && cutPublicPlans.length>0&&<section className="booking-card cut-public-panel" id="cut-subscription-plans"><div className="panel-title"><div><span className="eyebrow">OPCIONAL</span><h2>Assinatura mensal de cortes</h2><p>Peça seu plano e confirme o pagamento presencialmente na barbearia.</p></div><CalendarCheck size={23}/></div>
   <div className="cut-plans-grid">{cutPublicPlans.map(p=><article className="cut-plan-card" key={p.id}><strong>{p.name}</strong><b>{money(Number(p.price))}<small> / 30 dias</small></b><span>{p.cuts_per_month} corte(s) de {p.service_name||'serviço selecionado'} por período de 30 dias</span>{p.description&&<p>{p.description}</p>}<button type="button" className="btn btn-primary btn-full" disabled={cutPublicBusy||cutCustomerMemberships.some(m=>m.status==='pending'||m.status==='active'&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now())} onClick={()=>void requestCutMembership(p.id)}>Solicitar assinatura</button></article>)}</div>
   <label>Forma de pagamento na barbearia<select value={cutRequestMethod} onChange={e=>setCutRequestMethod(e.target.value)}><option value="pix">PIX presencial (QR Code da barbearia)</option><option value="dinheiro">Dinheiro presencial</option><option value="cartao_presencial">Cartão na maquininha da barbearia</option></select></label>
   <p className="muted">Solicitar não ativa o plano nem processa a cobrança. O funcionário confirma o recebimento no painel antes de liberar os cortes.</p>
@@ -1849,7 +1848,7 @@ function App() {
   <div className="cut-memberships-self"><div className="cut-title-row"><h3>Minhas assinaturas</h3><button className="btn btn-outline btn-sm" type="button" onClick={()=>void loadCutMemberships(publicSlug!,customer.token)}>Atualizar</button></div>
   {cutCustomerMemberships.map(m=><div key={m.id} className="cut-member-row"><div><strong>{m.plan_name}</strong><small>{m.status==='pending'?'Aguardando pagamento e ativação':m.status==='active'?'Ativa':m.status==='expired'?'Vencida':'Cancelada'} · {m.used}/{m.cuts_limit} cortes utilizados</small>{m.ends_at&&<small>Válida até {formatDate(m.ends_at)}</small>}</div></div>)}
   {!cutCustomerMemberships.length&&<p className="muted">Você ainda não solicitou nenhuma assinatura.</p>}</div>
-</section>}{customer&&<CustomerAccount key={publicShop.slug+customer.token} slug={publicShop.slug} customer={customer} memberships={cutCustomerMemberships} hasPlans={cutPublicPlans.length>0} membershipError={membershipError} membershipLoading={membershipLoading} onRefreshMemberships={()=>void loadCutMemberships(publicShop.slug,customer.token)} onForget={forgetCustomer} canRepeat={(a:CustomerAppointment)=>publicShop.services.some(x=>x.id===a.service_id)&&publicShop.barbers.some(x=>x.id===a.barber_id)} onRepeat={a=>{setPublicService(a.service_id);setPublicBarber(a.barber_id);setPublicDate(today());setPublicTime('');setCutSelectedMembership('');setError('');window.setTimeout(()=>document.getElementById('booking-flow')?.scrollIntoView({behavior:'smooth',block:'start'}),50)}}/>}<ShopWhatsApp phone={publicShop.phone}/>{galleryImages.length > 0 && <section className="photo-gallery" aria-label="Fotos da barbearia"><div className="gallery-heading"><span className="eyebrow">UM POUCO DO NOSSO TRABALHO</span><span className="gallery-counter">{galleryIndex + 1} / {galleryImages.length}</span></div><div className="gallery-stage"><img key={galleryImages[galleryIndex]?.url} src={galleryImages[galleryIndex]?.url} alt={galleryImages[galleryIndex]?.title || 'Foto da barbearia'} /><div className="gallery-shade" /><div className="gallery-caption"><span>{galleryImages[galleryIndex]?.type}</span><strong>{galleryImages[galleryIndex]?.title}</strong></div>{galleryImages.length > 1 && <><button className="gallery-arrow gallery-prev" type="button" aria-label="Foto anterior" onClick={() => setGalleryIndex(index => (index - 1 + galleryImages.length) % galleryImages.length)}><ChevronLeft size={20} /></button><button className="gallery-arrow gallery-next" type="button" aria-label="Próxima foto" onClick={() => setGalleryIndex(index => (index + 1) % galleryImages.length)}><ChevronRight size={20} /></button></>}</div>{galleryImages.length > 1 && <div className="gallery-dots">{galleryImages.map((image, index) => <button key={image.url} type="button" aria-label={'Ver foto ' + (index + 1)} className={index === galleryIndex ? 'gallery-dot active' : 'gallery-dot'} onClick={() => setGalleryIndex(index)} />)}</div>}</section>}{publicProducts.length > 0 && <section className="public-products"><div className="panel-title"><div><span className="eyebrow">PRODUTOS DISPONÍVEIS</span><h3>Produtos da barbearia</h3><p>Confira os produtos disponíveis para compra no estabelecimento.</p></div><Package /></div><div className="public-product-grid">{publicProducts.map(product => <article className="public-product-card" key={product.id}>{product.photo_url ? <img src={product.photo_url} alt={product.name} /> : <div className="public-product-placeholder"><Package size={26} /></div>}<div><small>{product.category || 'Produto'}</small><strong>{product.name}</strong>{product.description && <p>{product.description}</p>}<b>{money(product.price)}</b></div></article>)}</div></section>}</> : !busy && <div className="booking-card"><h2>Barbearia não encontrada</h2><p>Confira se o link está correto ou entre em contato com o estabelecimento.</p></div>}<footer className="booking-footer">Agendamento online com <strong>AgendaKopcode</strong></footer></div></main>
+</section>}{galleryImages.length > 0 && <section className="photo-gallery" aria-label="Fotos da barbearia"><div className="gallery-heading"><span className="eyebrow">UM POUCO DO NOSSO TRABALHO</span><span className="gallery-counter">{galleryIndex + 1} / {galleryImages.length}</span></div><div className="gallery-stage"><img key={galleryImages[galleryIndex]?.url} src={galleryImages[galleryIndex]?.url} alt={galleryImages[galleryIndex]?.title || 'Foto da barbearia'} /><div className="gallery-shade" /><div className="gallery-caption"><span>{galleryImages[galleryIndex]?.type}</span><strong>{galleryImages[galleryIndex]?.title}</strong></div>{galleryImages.length > 1 && <><button className="gallery-arrow gallery-prev" type="button" aria-label="Foto anterior" onClick={() => setGalleryIndex(index => (index - 1 + galleryImages.length) % galleryImages.length)}><ChevronLeft size={20} /></button><button className="gallery-arrow gallery-next" type="button" aria-label="Próxima foto" onClick={() => setGalleryIndex(index => (index + 1) % galleryImages.length)}><ChevronRight size={20} /></button></>}</div>{galleryImages.length > 1 && <div className="gallery-dots">{galleryImages.map((image, index) => <button key={image.url} type="button" aria-label={'Ver foto ' + (index + 1)} className={index === galleryIndex ? 'gallery-dot active' : 'gallery-dot'} onClick={() => setGalleryIndex(index)} />)}</div>}</section>}{publicProducts.length > 0 && <section className="public-products"><div className="panel-title"><div><span className="eyebrow">PRODUTOS DISPONÍVEIS</span><h3>Produtos da barbearia</h3><p>Confira os produtos disponíveis para compra no estabelecimento.</p></div><Package /></div><div className="public-product-grid">{publicProducts.map(product => <article className="public-product-card" key={product.id}>{product.photo_url ? <img src={product.photo_url} alt={product.name} /> : <div className="public-product-placeholder"><Package size={26} /></div>}<div><small>{product.category || 'Produto'}</small><strong>{product.name}</strong>{product.description && <p>{product.description}</p>}<b>{money(product.price)}</b></div></article>)}</div></section>}{customer&&<CustomerAccount key={publicShop.slug+customer.token} slug={publicShop.slug} customer={customer} memberships={cutCustomerMemberships} hasPlans={cutPublicPlans.length>0} membershipError={membershipError} membershipLoading={membershipLoading} onRefreshMemberships={()=>void loadCutMemberships(publicShop.slug,customer.token)} onForget={forgetCustomer} canRepeat={(a:CustomerAppointment)=>publicShop.services.some(x=>x.id===a.service_id)&&publicShop.barbers.some(x=>x.id===a.barber_id)} onRepeat={a=>{setPublicService(a.service_id);setPublicBarber(a.barber_id);setPublicDate(today());setPublicTime('');setCutSelectedMembership('');setError('');window.setTimeout(()=>document.getElementById('booking-times')?.scrollIntoView({behavior:'smooth',block:'start'}),50)}}/>}</> : !busy && <div className="booking-card"><h2>Barbearia não encontrada</h2><p>Confira se o link está correto ou entre em contato com o estabelecimento.</p></div>}<footer className="booking-footer">Agendamento online com <strong>AgendaKopcode</strong></footer></div></main>
   }
 
   if (!authReady) return <LoadingScreen />

@@ -14,7 +14,17 @@
 .ca-history-title{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}.ca-history-title select{width:auto;max-width:100%;font-size:12px;min-height:34px;padding:6px 8px}
 .ca-fidelity{display:grid;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:12px}.ca-fidelity>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.ca-fidelity p{margin:0;font-size:12px}.ca-track{height:9px;background:var(--line);border-radius:100px;overflow:hidden}.ca-track span{display:block;height:100%;background:var(--gold);border-radius:100px}.ca-prize{display:flex;gap:8px;color:var(--green);padding:8px;border:1px solid var(--line);border-radius:9px}.ca-prize>div{display:grid;gap:4px}.ca-prize small{color:var(--muted);font-size:11px}
 .ca-privacy{display:flex;align-items:center;gap:6px;justify-content:center;color:var(--muted);font-size:11px;line-height:1.4;margin:0}.ca-privacy svg{flex:none}.ca-account details summary{cursor:pointer;color:var(--gold);font-size:12px;padding:8px 0}
-.public-socials{display:flex;justify-content:center;gap:9px;margin:13px auto 0;flex-wrap:wrap}.public-socials a{display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;color:#fff;background:#147a4b;border-radius:10px;padding:9px 13px;font-size:12px;font-weight:700;border:1px solid #ffffff28;min-height:38px}.public-socials .social-instagram{background:#a43d76}.public-socials .social-account{background:var(--panel);border:1px solid var(--line);color:var(--text)}
+.booking-page .booking-heading .booking-hero{min-height:0;margin-top:0}
+.booking-page .booking-heading .booking-hero-content{padding:18px 14px}
+.booking-page .booking-heading .booking-hero-content .public-logo{width:76px;height:76px;margin:0 auto 10px}
+.booking-page .booking-heading .booking-hero-content h1{font-size:clamp(23px,6vw,32px);overflow-wrap:anywhere}
+.booking-hero-content .public-socials{position:absolute;top:8px;right:8px;display:flex;gap:2px}
+.public-socials a{display:grid;place-items:center;width:40px;height:40px;color:#fff;text-decoration:none;border-radius:50%;background:radial-gradient(circle,#11844e 54%,transparent 56%)}
+.public-socials .social-instagram{background:radial-gradient(circle,#a43d76 54%,transparent 56%)}
+.public-socials a:focus-visible{outline:2px solid var(--gold)}
+.booking-page .booking-step{scroll-margin-top:12px}
+.booking-page .booking-step:focus:not(:focus-visible){outline:none}
+@media(max-width:320px){.booking-hero-content .public-socials{flex-direction:column}}
 .public-return-notice{display:grid;gap:6px;font-size:12px;color:var(--muted);line-height:1.5}.public-return-notice button{justify-self:start;font-size:12px;color:var(--gold);text-decoration:underline;background:none;border:0;padding:0}
 @media(min-width:480px){.ca-appointment{grid-template-columns:120px minmax(0,1fr) auto;align-items:center}.ca-status{grid-column:auto;max-width:105px;text-align:center}.ca-repeat{grid-template-columns:minmax(0,1fr) auto;align-items:center}}
 @media(max-width:360px){.ca-account{padding:12px}.ca-actions{grid-template-columns:1fr}.ca-metrics div{padding:9px}}
