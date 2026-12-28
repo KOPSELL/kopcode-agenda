@@ -1,3 +1,4 @@
+import MonthlyTrend from './MonthlyTrend'
 import {useEffect,useRef,useState} from 'react'
 import type {FormEvent} from 'react'
 import {ChevronLeft,ChevronRight,Plus,Download,Pencil,Trash2,X,Wallet,ArrowDownRight,ArrowUpRight,Users} from 'lucide-react'
@@ -107,6 +108,7 @@ export default function Finance({shop,month,change,today,paid,people,services,pr
  {paid&&<><article className="fn-box"><ArrowDownRight/><span>Total de gastos</span><strong>{fmt(report.out)}</strong><small>Comissões, custos e despesas</small></article>
  <article className="fn-box fn-result"><Wallet/><span>{person?'Resultado direto':report.net<0?'Prejuízo estimado':'Lucro estimado'}</span><strong className={tone(report.net)}>{fmt(report.net)}</strong><small>{report.revenue?'Margem de '+(100*report.net/report.revenue).toFixed(1).replace('.',',')+'%':'Sem receita no período'}</small></article></>}
  </div>
+ <MonthlyTrend key={[shop,month,person,revision,report.revenue,report.out,report.visits].join(':')} shop={shop} end={month} person={person} paid={paid} go={go}/>
  {person&&<p>Somente serviços, vendas e despesas de {who(person)}. As assinaturas e os custos gerais ficam no total da barbearia.</p>}
  <div className="fn-grid"><article className="fn-box"><h3>Receitas do mês</h3>
  {([['Serviços após descontos',report.work],['Produtos',report.sales],...(!person?[[data.plans.qty+' assinaturas',report.plans]]:[])] as [string,number][]).map(([label,value])=><div key={label} className="fn-bar"><span>{label}</span><b>{fmt(value)}</b><i><em style={{width:(100*value/Math.max(report.revenue,1))+'%'}}/></i></div>)}

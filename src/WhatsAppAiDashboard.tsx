@@ -56,12 +56,12 @@ export function WhatsAppAiDashboard({shopId,connected,connectionState,masked,con
   ]
   return <div className="wa-ai-dashboard">
     <section className="panel wa-ai-overview">
-      <div className="wa-ai-header"><div className="wa-ai-emblem"><Bot size={26}/></div><div><h3>Minha IA Kopcode</h3><span className={'wa-ai-state '+(confirmed?'verified':registered?'saved':'')}><i/>{status}{confirmed&&masked?' · '+masked:''}</span></div></div>
+      <div className="wa-ai-header"><div className="wa-ai-emblem"><Bot size={26}/></div><div><h3>Status do WhatsApp</h3><span className={'wa-ai-state '+(confirmed?'verified':registered?'saved':'')}><i/>{status}{confirmed&&masked?' · '+masked:''}</span></div></div>
       {registered&&<p className="wa-ai-registration">Vínculo salvo em {dateTime(data?.connection.registered_at)}. O cadastro permanece salvo ao sair do painel.</p>}
       {registered&&!confirmed&&!connectionBusy&&<small className="wa-ai-muted">O vínculo registrado não comprova que a sessão está online. Verifique a conexão para confirmar.</small>}
     </section>
     <section className="panel wa-ai-performance">
-      <div className="wa-ai-section-heading"><div><h3>Desempenho da IA</h3><p>Indicadores dos registros do atendimento.</p></div><div className="wa-ai-period"><select aria-label="Período dos indicadores" value={days} onChange={e=>setDays(Number(e.target.value))}><option value={1}>Hoje</option><option value={7}>7 dias</option><option value={30}>30 dias</option><option value={0}>Todo o histórico</option></select><button type="button" className="btn btn-outline btn-sm" aria-label="Atualizar indicadores" disabled={loading} onClick={()=>setRefresh(x=>x+1)}><RefreshCw size={16} className={loading?'spin':''}/></button></div></div>
+      <div className="wa-ai-section-heading"><div><h3>Desempenho da IA</h3><p>Veja quantos clientes a atendente ajudou no período.</p></div><div className="wa-ai-period"><select aria-label="Período dos indicadores" value={days} onChange={e=>setDays(Number(e.target.value))}><option value={1}>Hoje</option><option value={7}>7 dias</option><option value={30}>30 dias</option><option value={0}>Todo o histórico</option></select><button type="button" className="btn btn-outline btn-sm" aria-label="Atualizar indicadores" disabled={loading} onClick={()=>setRefresh(x=>x+1)}><RefreshCw size={16} className={loading?'spin':''}/></button></div></div>
       {error?<div className="wa-ai-notice" role="alert"><CircleAlert size={17}/><span>Não foi possível consultar os indicadores. Tente atualizar.</span></div>:loading?<p className="muted" role="status">Carregando indicadores...</p>:data&&<>
         <div className="wa-ai-metrics">{metrics.map(({label,value,desc,Icon})=><article key={label}><div><span>{label}</span><Icon size={18}/></div><strong>{value}</strong><small>{desc}</small></article>)}</div>
         <div className="wa-ai-status-grid">

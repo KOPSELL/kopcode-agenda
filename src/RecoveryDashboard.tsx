@@ -54,7 +54,7 @@ export function RecoveryDashboard({shopId}:{shopId:string}) {
  }
  const entries=data?.entries.filter(e=>view==='all'||e.state==='waiting'||e.state==='offered')||[]
  return <section className="content-section ak-recovery">
-  <div className="page-intro"><div><span className="eyebrow">MAIS VAGAS PREENCHIDAS</span><h2>Repescagem</h2><p>Recupere oportunidades e traga clientes de volta à sua barbearia.</p></div><button type="button" className="btn btn-outline btn-sm" onClick={()=>setRefresh(x=>x+1)}><RefreshCw size={16}/> Atualizar</button></div>
+  <div className="page-intro"><div><span className="eyebrow">RETORNOS E LISTA DE ESPERA</span><h2>Repescagem</h2><p>Acompanhe quem pode voltar e quem aguarda uma vaga.</p></div><button type="button" className="btn btn-outline btn-sm" onClick={()=>setRefresh(x=>x+1)}><RefreshCw size={16}/> Atualizar</button></div>
   {error&&<div className="alert alert-error" role="alert">{error}</div>}
   <section className="panel ak-recovery-switch"><div className="ak-recovery-title"><CalendarClock size={24}/><div><h3>Lista de espera inteligente</h3><p>Avise quem quer cortar quando surgir uma vaga por cancelamento.</p></div></div>
    {data?<button className={data.enabled?'btn btn-outline':'btn btn-primary'} type="button" disabled={busy} onClick={()=>void enable()}>{data.enabled?'Desativar':'Ativar lista de espera'}</button>:<span className="muted">Carregando…</span>}
