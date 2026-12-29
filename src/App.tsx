@@ -222,7 +222,6 @@ function App() {
   const [services, setServices] = useState<Service[]>([])
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [crmCustomers, setCrmCustomers] = useState<CrmCustomer[]>([])
-  const [bookingCustomers, setBookingCustomers] = useState<{id:string;full_name:string;phone:string}[]>([])
   const [adminSelectedCustomer, setAdminSelectedCustomer] = useState('')
   const [barberSelectedCustomer, setBarberSelectedCustomer] = useState('')
   const [shopPlan, setShopPlan] = useState<ShopPlan | null>(null)
@@ -254,6 +253,22 @@ function App() {
   const [publicDate, setPublicDate] = useState(today())
   const [publicTime, setPublicTime] = useState('')
   const [customer, setCustomer] = useState<CustomerDevice | null>(() => readCustomer(publicSlug || null))
+  const [accountCode, setAccountCode] = useState('')
+  const [accountSyncError, setAccountSyncError] = useState(false)
+  useEffect(() => {
+    setAccountCode(''); setAccountSyncError(false)
+    if (!customer || !publicSlug) return
+    let active = true
+    const register = async () => {
+      try {
+        const {data,error} = await supabase.rpc('customer_register_profile',{p_slug:publicSlug,p_name:customer.name,p_phone:customer.phone,p_token:customer.token})
+        if (active) { setAccountCode(typeof data==='string'&&!error?data:''); setAccountSyncError(!!error||typeof data!=='string') }
+      } catch { if(active) setAccountSyncError(true) }
+    }
+    void register()
+    window.addEventListener('focus',register)
+    return () => { active=false; window.removeEventListener('focus',register) }
+  }, [publicSlug, customer])
   const [publicName, setPublicName] = useState(customer?.name || '')
   const [publicPhone, setPublicPhone] = useState(customer?.phone || '')
   const customerTokenRef=useRef(customer?.token)
@@ -668,8 +683,6 @@ function App() {
           .select('id,name,description,price,duration_minutes,active,photo_url')
           .eq('barbershop_id', assignedBarber.barbershop_id)
       ])
-      const { data: existingCustomers } = await supabase.rpc('get_staff_appointment_customers')
-      setBookingCustomers((existingCustomers || []) as {id:string;full_name:string;phone:string}[])
       setBarberProfile(assignedBarber as Barber)
       setShop(assignedShop as Shop)
       setBarbers([assignedBarber as Barber])
@@ -681,8 +694,6 @@ function App() {
       return
     }
     setBarberProfile(null)
-    const { data: existingCustomers } = await supabase.rpc('get_staff_appointment_customers')
-    setBookingCustomers((existingCustomers || []) as {id:string;full_name:string;phone:string}[])
     setShop(current => current && current.id === owned.id && loadedHoursVersion !== hoursVersion.current ? {...owned, opening_hours: current.opening_hours} as Shop : owned as Shop)
     void loadCutStaff(owned.id)
     setShopNameInput(owned.name)
@@ -1093,7 +1104,7 @@ function App() {
     if (!service || !barbers.some(item => item.id === adminAppointmentBarber && item.active)) {
       setAdminAppointmentError('Selecione um profissional e um serviço ativos.'); return
     }
-    if (adminAppointmentName.trim().length < 2 || adminAppointmentName.trim().length > 100) {
+    if (adminAppointmentName.trim().length < 2 || adminAppointmentName.trim().length > 100 || !/\p{L}/u.test(adminAppointmentName)) {
       setAdminAppointmentError('Informe o nome do cliente.'); return
     }
     if (adminAppointmentPhone.trim() && !/^([0-9]{10,11})$/.test(adminAppointmentPhone.replace(/\D/g,''))) {
@@ -1120,6 +1131,11 @@ function App() {
     try {
       const { error: rpcError } = adminCutMembership
         ? await supabase.rpc('cut_subscription_staff_book',{p_subscription:adminCutMembership,p_barber:adminAppointmentBarber,p_starts_at:start.toISOString(),p_notes:adminAppointmentNotes.trim()||null})
+        : adminSelectedCustomer.startsWith('account:')
+        ? await supabase.rpc('staff_book_for_customer', {
+          p_shop:shop.id,p_profile:adminSelectedCustomer.slice(8),p_barber:adminAppointmentBarber,p_service:adminAppointmentService,
+          p_starts_at:start.toISOString(),p_notes:adminAppointmentNotes.trim()||null,p_appointment_id:null,p_status:'confirmed',p_as_owner:true
+        })
         : await supabase.rpc('owner_create_appointment', {
           p_barber_id: adminAppointmentBarber,
           p_service_id: adminAppointmentService,
@@ -1166,6 +1182,9 @@ function App() {
       setError('Selecione serviço, data e horário válidos.')
       return
     }
+    if (!/\p{L}/u.test(barberAppointmentName) || barberAppointmentName.trim().length < 2) {
+      setError('Selecione o cliente encontrado ou informe o nome completo.'); return
+    }
     const phone = barberAppointmentPhone.replace(/\D/g, '')
     if (phone.length > 0 && ![10,11,12,13].includes(phone.length)) {
       setError('Se informar o WhatsApp, use um número válido com DDD.')
@@ -1184,6 +1203,11 @@ function App() {
     try {
       const { error: saveError } = barberCutMembership && !barberAppointmentEditing
         ? await supabase.rpc('cut_subscription_staff_book',{p_subscription:barberCutMembership,p_barber:barberProfile.id,p_starts_at:dateTime.toISOString(),p_notes:barberAppointmentNotes.trim()||null})
+        : barberSelectedCustomer.startsWith('account:')
+        ? await supabase.rpc('staff_book_for_customer', {
+          p_shop:shop.id,p_profile:barberSelectedCustomer.slice(8),p_barber:barberProfile.id,p_service:barberAppointmentService,
+          p_starts_at:dateTime.toISOString(),p_notes:barberAppointmentNotes.trim()||null,p_appointment_id:barberAppointmentEditing?.id||null,p_status:barberAppointmentStatus,p_as_owner:false
+        })
         : await supabase.rpc('barber_save_appointment', {
           p_appointment_id: barberAppointmentEditing?.id || null,
           p_service_id: barberAppointmentService,
@@ -1820,7 +1844,7 @@ function App() {
   <div className="cut-memberships-self"><div className="cut-title-row"><h3>Minhas assinaturas</h3><button className="btn btn-outline btn-sm" type="button" onClick={()=>void loadCutMemberships(publicSlug!,customer.token)}>Atualizar</button></div>
   {cutCustomerMemberships.map(m=><div key={m.id} className="cut-member-row"><div><strong>{m.plan_name}</strong><small>{m.status==='pending'?'Aguardando pagamento e ativação':m.status==='active'?'Ativa':m.status==='expired'?'Vencida':'Cancelada'} · {m.used}/{m.cuts_limit} cortes utilizados</small>{m.ends_at&&<small>Válida até {formatDate(m.ends_at)}</small>}</div></div>)}
   {!cutCustomerMemberships.length&&<p className="muted">Você ainda não solicitou nenhuma assinatura.</p>}</div>
-</section>}{galleryImages.length > 0 && <section className="photo-gallery" aria-label="Fotos da barbearia"><div className="gallery-heading"><span className="eyebrow">UM POUCO DO NOSSO TRABALHO</span><span className="gallery-counter">{galleryIndex + 1} / {galleryImages.length}</span></div><div className="gallery-stage"><img key={galleryImages[galleryIndex]?.url} src={galleryImages[galleryIndex]?.url} alt={galleryImages[galleryIndex]?.title || 'Foto da barbearia'} /><div className="gallery-shade" /><div className="gallery-caption"><span>{galleryImages[galleryIndex]?.type}</span><strong>{galleryImages[galleryIndex]?.title}</strong></div>{galleryImages.length > 1 && <><button className="gallery-arrow gallery-prev" type="button" aria-label="Foto anterior" onClick={() => setGalleryIndex(index => (index - 1 + galleryImages.length) % galleryImages.length)}><ChevronLeft size={20} /></button><button className="gallery-arrow gallery-next" type="button" aria-label="Próxima foto" onClick={() => setGalleryIndex(index => (index + 1) % galleryImages.length)}><ChevronRight size={20} /></button></>}</div>{galleryImages.length > 1 && <div className="gallery-dots">{galleryImages.map((image, index) => <button key={image.url} type="button" aria-label={'Ver foto ' + (index + 1)} className={index === galleryIndex ? 'gallery-dot active' : 'gallery-dot'} onClick={() => setGalleryIndex(index)} />)}</div>}</section>}{publicProducts.length > 0 && <section className="public-products"><div className="panel-title"><div><span className="eyebrow">PRODUTOS DISPONÍVEIS</span><h3>Produtos da barbearia</h3><p>Confira os produtos disponíveis para compra no estabelecimento.</p></div><Package /></div><div className="public-product-grid">{publicProducts.map(product => <article className="public-product-card" key={product.id}>{product.photo_url ? <img src={product.photo_url} alt={product.name} /> : <div className="public-product-placeholder"><Package size={26} /></div>}<div><small>{product.category || 'Produto'}</small><strong>{product.name}</strong>{product.description && <p>{product.description}</p>}<b>{money(product.price)}</b></div></article>)}</div></section>}{customer&&<CustomerAccount key={publicShop.slug+customer.token} slug={publicShop.slug} customer={customer} memberships={cutCustomerMemberships} hasPlans={cutPublicPlans.length>0} membershipError={membershipError} membershipLoading={membershipLoading} onRefreshMemberships={()=>void loadCutMemberships(publicShop.slug,customer.token)} onForget={forgetCustomer} canRepeat={(a:CustomerAppointment)=>publicShop.services.some(x=>x.id===a.service_id)&&publicShop.barbers.some(x=>x.id===a.barber_id)} onRepeat={a=>{setPublicService(a.service_id);setPublicBarber(a.barber_id);setPublicDate(today());setPublicTime('');setCutSelectedMembership('');setError('');window.setTimeout(()=>document.getElementById('booking-times')?.scrollIntoView({behavior:'smooth',block:'start'}),50)}}/>}</> : !busy && <div className="booking-card"><h2>Barbearia não encontrada</h2><p>Confira se o link está correto ou entre em contato com o estabelecimento.</p></div>}<footer className="booking-footer">Agendamento online com <strong>AgendaKopcode</strong></footer></div></main>
+</section>}{galleryImages.length > 0 && <section className="photo-gallery" aria-label="Fotos da barbearia"><div className="gallery-heading"><span className="eyebrow">UM POUCO DO NOSSO TRABALHO</span><span className="gallery-counter">{galleryIndex + 1} / {galleryImages.length}</span></div><div className="gallery-stage"><img key={galleryImages[galleryIndex]?.url} src={galleryImages[galleryIndex]?.url} alt={galleryImages[galleryIndex]?.title || 'Foto da barbearia'} /><div className="gallery-shade" /><div className="gallery-caption"><span>{galleryImages[galleryIndex]?.type}</span><strong>{galleryImages[galleryIndex]?.title}</strong></div>{galleryImages.length > 1 && <><button className="gallery-arrow gallery-prev" type="button" aria-label="Foto anterior" onClick={() => setGalleryIndex(index => (index - 1 + galleryImages.length) % galleryImages.length)}><ChevronLeft size={20} /></button><button className="gallery-arrow gallery-next" type="button" aria-label="Próxima foto" onClick={() => setGalleryIndex(index => (index + 1) % galleryImages.length)}><ChevronRight size={20} /></button></>}</div>{galleryImages.length > 1 && <div className="gallery-dots">{galleryImages.map((image, index) => <button key={image.url} type="button" aria-label={'Ver foto ' + (index + 1)} className={index === galleryIndex ? 'gallery-dot active' : 'gallery-dot'} onClick={() => setGalleryIndex(index)} />)}</div>}</section>}{publicProducts.length > 0 && <section className="public-products"><div className="panel-title"><div><span className="eyebrow">PRODUTOS DISPONÍVEIS</span><h3>Produtos da barbearia</h3><p>Confira os produtos disponíveis para compra no estabelecimento.</p></div><Package /></div><div className="public-product-grid">{publicProducts.map(product => <article className="public-product-card" key={product.id}>{product.photo_url ? <img src={product.photo_url} alt={product.name} /> : <div className="public-product-placeholder"><Package size={26} /></div>}<div><small>{product.category || 'Produto'}</small><strong>{product.name}</strong>{product.description && <p>{product.description}</p>}<b>{money(product.price)}</b></div></article>)}</div></section>}{customer&&<CustomerAccount key={publicShop.slug+customer.token} slug={publicShop.slug} customer={customer} accountCode={accountCode} accountSyncError={accountSyncError} memberships={cutCustomerMemberships} hasPlans={cutPublicPlans.length>0} membershipError={membershipError} membershipLoading={membershipLoading} onRefreshMemberships={()=>void loadCutMemberships(publicShop.slug,customer.token)} onForget={forgetCustomer} canRepeat={(a:CustomerAppointment)=>publicShop.services.some(x=>x.id===a.service_id)&&publicShop.barbers.some(x=>x.id===a.barber_id)} onRepeat={a=>{setPublicService(a.service_id);setPublicBarber(a.barber_id);setPublicDate(today());setPublicTime('');setCutSelectedMembership('');setError('');window.setTimeout(()=>document.getElementById('booking-times')?.scrollIntoView({behavior:'smooth',block:'start'}),50)}}/>}</> : !busy && <div className="booking-card"><h2>Barbearia não encontrada</h2><p>Confira se o link está correto ou entre em contato com o estabelecimento.</p></div>}<footer className="booking-footer">Agendamento online com <strong>AgendaKopcode</strong></footer></div></main>
   }
 
   if (!authReady) return <LoadingScreen />
@@ -1913,8 +1937,8 @@ function App() {
     <form onSubmit={saveBarberAppointment} className="form-stack barber-appointment-form">
       {barberAppointmentTime&&<div className="agenda-form-summary"><CalendarCheck size={18}/><span>{formatDate(barberAppointmentDate+'T12:00:00-03:00')} às <strong>{barberAppointmentTime}</strong> · {barberProfile.name}</span></div>}
       {!barberAppointmentEditing&&cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).length>0&&<label>Usar assinatura ativa (opcional)<select value={barberCutMembership} onChange={e=>{const id=e.target.value;setBarberCutMembership(id);setBarberSelectedCustomer('');const member=cutMembers.find(m=>m.id===id);if(member){setBarberAppointmentName(member.client_name);setBarberAppointmentPhone(nationalPhone(member.client_phone||''));setBarberAppointmentService(cutPlans.find(p=>p.id===member.plan_id)?.eligible_service_id||'')}}}><option value="">Atendimento avulso</option>{cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).map(m=><option key={m.id} value={m.id}>{m.client_name} · {m.plan_name} · {m.cuts_limit-m.used} corte(s) restante(s)</option>)}</select><small>Para o assinante, o valor do corte já está incluído na mensalidade.</small></label>}
-      <CustomerNameSearch name={barberAppointmentName} selectedId={barberSelectedCustomer} customers={bookingCustomers} onName={name=>{if(barberSelectedCustomer||barberCutMembership)setBarberAppointmentPhone('');setBarberSelectedCustomer('');setBarberCutMembership('');setBarberAppointmentName(name)}} onSelect={customer=>{setBarberCutMembership('');setBarberSelectedCustomer(customer.id);setBarberAppointmentName(customer.full_name);setBarberAppointmentPhone(nationalPhone(customer.phone||''))}}/>
-      <label>WhatsApp com DDD (opcional)<input type="tel" inputMode="tel" value={barberAppointmentPhone} onChange={event=>setBarberAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999" /></label>
+      <CustomerNameSearch name={barberAppointmentName} selectedId={barberSelectedCustomer} shopId={shop!.id} onName={name=>{if(barberSelectedCustomer||barberCutMembership)setBarberAppointmentPhone('');setBarberSelectedCustomer('');setBarberCutMembership('');setBarberAppointmentName(name)}} onSelect={customer=>{setBarberCutMembership('');setBarberSelectedCustomer(customer.has_account?'account:'+customer.id:customer.id);setBarberAppointmentName(customer.full_name);setBarberAppointmentPhone(nationalPhone(customer.phone||''))}}/>
+      <label>WhatsApp com DDD (opcional)<input type="tel" inputMode="tel" value={barberAppointmentPhone} readOnly={barberSelectedCustomer.startsWith('account:')} onChange={event=>setBarberAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999" /></label>
       <label>Serviço<select required value={barberAppointmentService} onChange={event=>setBarberAppointmentService(event.target.value)}><option value="">Selecione um serviço</option>{services.filter(service=>service.active).map(service=><option key={service.id} value={service.id}>{service.name} · {service.duration_minutes} min · {money(service.price)}</option>)}</select></label>
       <div className="barber-appointment-datetime">
         <label>Data<input required type="date" min={today()} value={barberAppointmentDate} onChange={event=>setBarberAppointmentDate(event.target.value)} /></label>
@@ -1984,8 +2008,8 @@ function App() {
           {adminAppointmentError&&<div className="alert alert-error" role="alert">{adminAppointmentError}</div>}
           {adminAppointmentTime&&<div className="agenda-form-summary"><CalendarCheck size={18}/><span>{formatDate(adminAppointmentDate+'T12:00:00-03:00')} às <strong>{adminAppointmentTime}</strong> · {barbers.find(b=>b.id===adminAppointmentBarber)?.name||'Profissional'}</span></div>}
           {cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).length>0&&<label>Usar assinatura ativa (opcional)<select value={adminCutMembership} onChange={e=>{const id=e.target.value;setAdminCutMembership(id);setAdminSelectedCustomer('');const member=cutMembers.find(m=>m.id===id);if(member){setAdminAppointmentName(member.client_name);setAdminAppointmentPhone(nationalPhone(member.client_phone||''));setAdminAppointmentService(cutPlans.find(p=>p.id===member.plan_id)?.eligible_service_id||'')}}}><option value="">Atendimento avulso</option>{cutMembers.filter(m=>m.status==='active'&&m.used<m.cuts_limit&&m.ends_at&&new Date(m.ends_at).getTime()>Date.now()).map(m=><option key={m.id} value={m.id}>{m.client_name} · {m.plan_name} · {m.cuts_limit-m.used} corte(s) restante(s)</option>)}</select><small>Os cortes da assinatura não geram nova cobrança. O sistema desconta uma vaga do plano.</small></label>}
-          <CustomerNameSearch name={adminAppointmentName} selectedId={adminSelectedCustomer} customers={crmCustomers} shopId={shop.id} onName={name=>{if(adminSelectedCustomer||adminCutMembership)setAdminAppointmentPhone('');setAdminSelectedCustomer('');setAdminCutMembership('');setAdminAppointmentName(name)}} onSelect={customer=>{setAdminCutMembership('');setAdminSelectedCustomer(customer.id);setAdminAppointmentName(customer.full_name);setAdminAppointmentPhone(nationalPhone(customer.phone||''))}}/>
-          <label>WhatsApp com DDD (opcional)<input type="tel" inputMode="tel" value={adminAppointmentPhone} onChange={event=>setAdminAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999"/></label>
+          <CustomerNameSearch name={adminAppointmentName} selectedId={adminSelectedCustomer} shopId={shop.id} onName={name=>{if(adminSelectedCustomer||adminCutMembership)setAdminAppointmentPhone('');setAdminSelectedCustomer('');setAdminCutMembership('');setAdminAppointmentName(name)}} onSelect={customer=>{setAdminCutMembership('');setAdminSelectedCustomer(customer.has_account?'account:'+customer.id:customer.id);setAdminAppointmentName(customer.full_name);setAdminAppointmentPhone(nationalPhone(customer.phone||''))}}/>
+          <label>WhatsApp com DDD (opcional)<input type="tel" inputMode="tel" value={adminAppointmentPhone} readOnly={adminSelectedCustomer.startsWith('account:')} onChange={event=>setAdminAppointmentPhone(event.target.value)} placeholder="(54) 99999-9999"/></label>
           <label>Profissional<select required value={adminAppointmentBarber} onChange={event=>setAdminAppointmentBarber(event.target.value)}><option value="">Selecione o barbeiro</option>{barbers.filter(barber=>barber.active).map(barber=><option key={barber.id} value={barber.id}>{barber.name}</option>)}</select></label>
           <label>Serviço<select required value={adminAppointmentService} onChange={event=>setAdminAppointmentService(event.target.value)}><option value="">Selecione o serviço</option>{services.filter(service=>service.active).map(service=><option key={service.id} value={service.id}>{service.name} · {service.duration_minutes} min · {money(service.price)}</option>)}</select></label>
           <div className="barber-appointment-datetime"><label>Data<input required type="date" min={today()} value={adminAppointmentDate} onChange={event=>{if(event.target.value)setAdminAppointmentDate(event.target.value)}}/></label><label>Horário<input required type="time" step="60" value={adminAppointmentTime} onChange={event=>setAdminAppointmentTime(event.target.value)}/></label></div>
