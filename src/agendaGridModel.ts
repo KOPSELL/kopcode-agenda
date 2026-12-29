@@ -78,7 +78,7 @@ export function makeAgendaGrid(date: string, config: GridDay | undefined, barber
   return { rows, columns, isClosed, valid, free: rows.reduce((total, row) => total + row.cells.filter(c => c.kind === 'free').length, 0) }
 }
 
-export type BookingCustomer = { id: string; full_name: string; phone: string }
+export type BookingCustomer = { id: string; full_name: string; phone: string; has_account?: boolean; account_code?: string | null }
 export const normalizeName = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim()
 export const nationalPhone = (value: string) => {
   const digits = value.replace(/\D/g, '')
