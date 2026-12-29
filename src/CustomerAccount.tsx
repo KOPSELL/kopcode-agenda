@@ -6,12 +6,12 @@ import type {CustomerAccountData,CustomerAppointment} from './customerAccountMod
 import './customer-account.css'
 
 type Member={id:string;plan_name:string;status:string;used:number;cuts_limit:number;ends_at?:string|null}
-type Props={slug:string;customer:{name:string;phone:string;token:string};memberships:Member[];hasPlans:boolean;membershipError?:boolean;membershipLoading?:boolean;onRefreshMemberships:()=>void;onRepeat:(a:CustomerAppointment)=>void;canRepeat:(a:CustomerAppointment)=>boolean;onForget:()=>void}
+type Props={slug:string;accountCode?:string;accountSyncError?:boolean;customer:{name:string;phone:string;token:string};memberships:Member[];hasPlans:boolean;membershipError?:boolean;membershipLoading?:boolean;onRefreshMemberships:()=>void;onRepeat:(a:CustomerAppointment)=>void;canRepeat:(a:CustomerAppointment)=>boolean;onForget:()=>void}
 const phoneLabel=(phone:string)=>phone.length===11?'('+phone.slice(0,2)+') '+phone.slice(2,7)+'-'+phone.slice(7):phone
 function Booking({a}:{a:CustomerAppointment}){
  return <article className="ca-appointment"><div className="ca-date"><CalendarDays size={17}/><strong>{brasilDate(a.starts_at)}</strong><small>{brasilTime(a.starts_at)}</small></div><div className="ca-appointment-body"><strong>{a.service||'Serviço'}</strong><small>{a.barber||'Profissional'}</small><small>{a.membership?'Incluído na assinatura':a.price!==null?brMoney(Number(a.price)):'Valor não registrado'}</small></div><span className={'ca-status ca-'+a.status}>{appointmentStatus[a.status]||'Status indisponível'}</span></article>
 }
-export default function CustomerAccount({slug,customer,memberships,hasPlans,membershipError,membershipLoading,onRefreshMemberships,onRepeat,canRepeat,onForget}:Props){
+export default function CustomerAccount({slug,customer,accountCode,accountSyncError,memberships,hasPlans,membershipError,membershipLoading,onRefreshMemberships,onRepeat,canRepeat,onForget}:Props){
  const [data,setData]=useState<CustomerAccountData|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(false),[refresh,setRefresh]=useState(0),[view,setView]=useState<'all'|'completed'|'cancelled'>('all'),[limit,setLimit]=useState(5)
  useEffect(()=>{
   let active=true,running=false
@@ -31,6 +31,8 @@ export default function CustomerAccount({slug,customer,memberships,hasPlans,memb
  const member=memberships.find(m=>m.status==='active'&&m.ends_at&&Date.parse(m.ends_at)>Date.now())
  return <section id="customer-account" className="booking-account ca-account" aria-label="Minha área de cliente">
   <header className="ca-header"><div className="ca-avatar" aria-hidden="true">{initials(customer.name)||<UserRound/>}</div><div className="ca-identity"><small>Minha conta</small><h2>Olá, {customer.name.split(' ')[0]}!</h2><p>{customer.name} · {phoneLabel(customer.phone)}</p></div><button type="button" className="btn btn-outline btn-sm ca-refresh" aria-label="Atualizar minha área" title="Atualizar minha área" disabled={loading} onClick={()=>{setRefresh(x=>x+1);onRefreshMemberships()}}><RefreshCw size={16} className={loading?'spin':''}/></button></header>
+  {accountCode&&<p className="ca-muted"><strong>Código da conta: {accountCode}</strong> · Informe ao barbeiro se houver outra conta com o mesmo nome ou telefone.</p>}
+  {accountSyncError&&<p className="ca-muted" role="status">Não foi possível disponibilizar seu cadastro para o barbeiro. Reabra esta página para tentar novamente.</p>}
   <div className="ca-actions"><a href="#booking-flow" className="btn btn-primary"><CalendarCheck size={17}/> Novo agendamento</a><button className="btn btn-outline" type="button" onClick={onForget}><LogOut size={16}/> Trocar cliente</button></div>
   {error?<div className="ca-empty" role="alert"><strong>Não foi possível carregar seus agendamentos.</strong><button className="btn btn-outline" type="button" onClick={()=>setRefresh(x=>x+1)}>Tentar novamente</button></div>:!data?<p className="ca-empty" role="status">Consultando seus agendamentos...</p>:<>
    <div className="ca-metrics"><div><CalendarDays size={17}/><strong>{data.upcoming_count}</strong><small>Próximos</small></div><div><Scissors size={17}/><strong>{data.completed}</strong><small>Concluídos</small></div><div><History size={17}/><strong>{data.total}</strong><small>Total</small></div></div>
