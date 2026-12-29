@@ -73,7 +73,7 @@
 .agenda-name-input{position:relative}.agenda-name-input>svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
 .agenda-name-input input{padding-left:39px!important;font-size:16px}
 .agenda-customer-results{display:grid;gap:1px;border:1px solid var(--line);border-radius:10px;max-height:230px;overflow:auto;background:var(--bg);padding:4px}
-.agenda-customer-results button{display:flex;gap:10px;align-items:center;min-height:51px;text-align:left;padding:8px 10px;border:0;background:transparent;color:inherit;border-radius:7px}
+.agenda-customer-results button{touch-action:manipulation;display:flex;gap:10px;align-items:center;min-height:64px;text-align:left;padding:8px 10px;border:0;background:transparent;color:inherit;border-radius:7px}
 .agenda-customer-results button:hover,.agenda-customer-results button.is-current,.agenda-customer-results button:focus-visible{background:var(--panel2);outline:1px solid var(--gold)}
 .agenda-customer-results button>svg{color:var(--gold);flex-shrink:0}
 .agenda-customer-results button>span:nth-child(2){display:grid;gap:4px;flex:1;min-width:0;overflow-wrap:anywhere}
